@@ -301,6 +301,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     owner_id TEXT NOT NULL DEFAULT 'default',
     model TEXT NOT NULL,
     role TEXT,
+    provider TEXT NOT NULL DEFAULT 'nebius',
     context_tags TEXT DEFAULT '[]',
     input_chars INTEGER DEFAULT 0,
     output_chars INTEGER DEFAULT 0,
@@ -478,6 +479,8 @@ def init_db(db_path: Optional[str] = None) -> None:
             conn.execute("ALTER TABLE llm_calls ADD COLUMN redaction_count INTEGER DEFAULT 0;")
         if "dropped_tags" not in llm_cols:
             conn.execute("ALTER TABLE llm_calls ADD COLUMN dropped_tags INTEGER DEFAULT 0;")
+        if "provider" not in llm_cols:
+            conn.execute("ALTER TABLE llm_calls ADD COLUMN provider TEXT NOT NULL DEFAULT 'nebius';")
 
         # Migrate tasks table needs_attention
         current_task_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
@@ -562,6 +565,7 @@ def record_llm_call(
     model: str,
     latency_ms: float,
     role: Optional[str] = None,
+    provider: str = "nebius",
     owner_id: Optional[str] = None,
     context_tags: Optional[List[str]] = None,
     input_chars: int = 0,
@@ -585,17 +589,18 @@ def record_llm_call(
         conn.execute(
             """
             INSERT INTO llm_calls (
-                id, owner_id, model, role, context_tags, input_chars, output_chars,
+                id, owner_id, model, role, provider, context_tags, input_chars, output_chars,
                 redaction_count, dropped_tags, latency_ms, prompt_tokens, completion_tokens,
                 total_tokens, status, error, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 call_id,
                 effective_owner,
                 model,
                 role or "unknown",
+                provider or "nebius",
                 tags_json,
                 int(input_chars or 0),
                 int(output_chars or 0),
@@ -668,7 +673,7 @@ def get_owner_egress_logs(owner_id: str, limit: int = 100, db_path: Optional[str
     with get_db(db_path) as conn:
         rows = conn.execute(
             """
-            SELECT id, owner_id, model, role, context_tags, input_chars, output_chars,
+            SELECT id, owner_id, model, role, provider, context_tags, input_chars, output_chars,
                    redaction_count, dropped_tags, latency_ms, total_tokens, status, error, created_at
             FROM llm_calls
             WHERE owner_id = ?
@@ -683,6 +688,7 @@ def get_owner_egress_logs(owner_id: str, limit: int = 100, db_path: Optional[str
                 "owner_id": r["owner_id"],
                 "model": r["model"],
                 "role": r["role"],
+                "provider": r["provider"] if ("provider" in r.keys() and r["provider"]) else "nebius",
                 "tags": json.loads(r["context_tags"]) if r["context_tags"] else [],
                 "context_tags": json.loads(r["context_tags"]) if r["context_tags"] else [],
                 "input_chars": r["input_chars"],

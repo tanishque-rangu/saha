@@ -75,6 +75,15 @@ async def lifespan(app: FastAPI):
     STARTUP_RECOVERY_STATUS["completed"] = False
     STARTUP_RECOVERY_STATUS["error"] = None
 
+    # Verify public mode provider guard
+    try:
+        from backend.llm import validate_public_mode_providers
+        validate_public_mode_providers()
+    except Exception as err:
+        logger.error("Startup public mode provider check failed: %s", err, exc_info=True)
+        STARTUP_RECOVERY_STATUS["error"] = f"Provider check failed: {err}"
+        raise
+
     # Verify storage directory writability or fallback
     try:
         check_and_init_data_dirs()

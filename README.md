@@ -71,6 +71,33 @@ All model inference routes strictly through `backend/llm.py` via the OpenAI Pyth
 
 ---
 
+## Providers
+
+Saha supports multi-provider model routing per role (`PLANNER`, `WORKER`, `FAST`) across any OpenAI-compatible inference endpoint while defaulting to **Nebius Token Factory** with NVIDIA Nemotron models.
+
+### Role Configuration via Environment Variables
+
+Each role can be independently configured using standard environment variables:
+
+| Role | Provider Variable | Base URL Variable | API Key Variable (Name) | Model Variable | Default Provider | Default Model |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **PLANNER** | `SAHA_PLANNER_PROVIDER` | `SAHA_PLANNER_BASE_URL` | `SAHA_PLANNER_API_KEY_ENV` | `SAHA_PLANNER_MODEL` | `nebius` | `nvidia/Nemotron-3-Ultra-550b-a55b` |
+| **WORKER** | `SAHA_WORKER_PROVIDER` | `SAHA_WORKER_BASE_URL` | `SAHA_WORKER_API_KEY_ENV` | `SAHA_WORKER_MODEL` | `nebius` | `nvidia/nemotron-3-super-120b-a12b` |
+| **FAST** | `SAHA_FAST_PROVIDER` | `SAHA_FAST_BASE_URL` | `SAHA_FAST_API_KEY_ENV` | `SAHA_FAST_MODEL` | `nebius` | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` |
+
+> [!NOTE]
+> `SAHA_<ROLE>_API_KEY_ENV` specifies the *name* of the environment variable containing the secret API key (e.g. `OPENAI_API_KEY`, `GROQ_API_KEY`), never the raw key value itself.
+
+### Privacy Guarantees Across All Providers
+All privacy statements and safety guarantees enforced by Saha apply identically to every configured provider:
+1. **Redaction Pass:** All messages undergo deterministic PII, token, and credential redaction prior to egress dispatch.
+2. **Tag Whitelist & Rate Limits:** Context tags are filtered against the strict identifier-only whitelist; daily and per-owner rate caps are enforced.
+3. **No Content Stored:** Neither prompt text nor response content is ever persisted to SQLite or logs.
+4. **Provider-Tagged Egress Ledger:** The provider name is recorded in `llm_calls` and visible in `GET /egress` telemetry for complete auditability.
+5. **Public-Mode Hardening:** In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
+
+---
+
 ## Key Features
 
 1. **Immutable Append-Only State Machine**:
