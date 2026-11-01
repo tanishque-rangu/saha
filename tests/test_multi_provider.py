@@ -1,13 +1,14 @@
-"""Tests for multi-provider configuration, routing, capability guards, and egress logging."""
+"""Tests for multi-provider configuration, routing, capability guards, error sanitization, and egress logging."""
 
 import os
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from openai import APIError
 
 import backend.api
-from backend.db import get_owner_egress_logs, init_db, record_llm_call
+from backend.db import get_owner_egress_logs, hash_owner_token, init_db, record_llm_call
 from backend.llm import (
     DEFAULT_FAST_MODEL,
     DEFAULT_PLANNER_MODEL,
@@ -17,6 +18,7 @@ from backend.llm import (
     clear_client_cache,
     get_provider_capabilities,
     get_role_config,
+    sanitize_error_string,
     validate_public_mode_providers,
 )
 
@@ -25,7 +27,6 @@ from backend.llm import (
 def reset_provider_env(monkeypatch):
     """Ensure clean provider env and client cache for each test."""
     clear_client_cache()
-    # Remove any custom SAHA_* provider env vars
     for key in list(os.environ.keys()):
         if key.startswith("SAHA_PLANNER_") or key.startswith("SAHA_WORKER_") or key.startswith("SAHA_FAST_"):
             monkeypatch.delenv(key, raising=False)
@@ -61,9 +62,8 @@ def test_per_role_routing(monkeypatch):
     monkeypatch.setenv("SAHA_PLANNER_PROVIDER", "openai")
     monkeypatch.setenv("SAHA_PLANNER_BASE_URL", "https://api.openai.com/v1")
     monkeypatch.setenv("SAHA_PLANNER_API_KEY_ENV", "TEST_OPENAI_KEY")
-    monkeypatch.setenv("SAHA_PLANNER_MODEL", "gpt-4o")
+    monkeypatch.setenv("SAHA_PLANNER_MODEL", "custom-planner-model")
     monkeypatch.setenv("TEST_OPENAI_KEY", "mock-openai-key")
-
     monkeypatch.setenv("NEBIUS_API_KEY", "mock-nebius-key")
 
     mock_client = MagicMock()
@@ -81,10 +81,9 @@ def test_per_role_routing(monkeypatch):
         )
         assert res_planner == "Mocked plan output"
 
-        # Verify client requested for planner has OpenAI configuration
         mock_get_client.assert_called_with("https://api.openai.com/v1", "mock-openai-key")
         call_kwargs = mock_client.chat.completions.create.call_args[1]
-        assert call_kwargs["model"] == "gpt-4o"
+        assert call_kwargs["model"] == "custom-planner-model"
 
         # Worker role remains routed to default Nebius configuration
         call_llm(
@@ -150,6 +149,48 @@ def test_redaction_applied_for_non_default_provider(monkeypatch, tmp_path):
         assert "secret_content" not in str(egress[0])  # No prompt content stored
 
 
+def test_generic_apierror_passes_telemetry_and_sanitizes_error(monkeypatch, tmp_path):
+    """Generic APIError branch passes owner_id, context tags and character counts to record_llm_call and sanitizes error."""
+    test_db = tmp_path / "test_apierror.db"
+    init_db(str(test_db))
+    monkeypatch.setenv("SAHA_PLANNER_PROVIDER", "custom_provider")
+    monkeypatch.setenv("SAHA_PLANNER_API_KEY_ENV", "CUSTOM_KEY")
+    monkeypatch.setenv("CUSTOM_KEY", "mock-key")
+
+    mock_client = MagicMock()
+    # Simulate APIError reflecting message content and a long string
+    long_msg = "Upstream provider error: failed to process request payload with 'content': 'sensitive user secret' " + ("x" * 300)
+    mock_client.chat.completions.create.side_effect = APIError(
+        message=long_msg,
+        request=MagicMock(),
+        body=None,
+    )
+
+    with patch("backend.llm.get_client_for_config", return_value=mock_client):
+        with pytest.raises(APIError):
+            call_llm(
+                role="planner",
+                messages=[{"role": "user", "content": "Sensitive query"}],
+                owner_id="owner_err_123",
+                context_tags=["task_id:task_err_test", "role:planner"],
+                db_path=str(test_db),
+            )
+
+    # Verify egress telemetry in SQLite has owner_id, context tags, and sanitized/truncated error
+    logs = get_owner_egress_logs("owner_err_123", db_path=str(test_db))
+    assert len(logs) == 1
+    record = logs[0]
+    assert record["owner_id"] == "owner_err_123"
+    assert record["provider"] == "custom_provider"
+    assert "task_id:task_err_test" in record["context_tags"]
+    assert record["input_chars"] > 0
+    assert record["status"] == "error"
+    # Ensure error is sanitized and truncated to at most 200 chars
+    assert len(record["error"]) <= 200
+    assert "sensitive user secret" not in record["error"]
+    assert "[REDACTED]" in record["error"]
+
+
 def test_public_mode_guard(monkeypatch):
     """In public mode, third-party providers are rejected unless explicitly allowed."""
     monkeypatch.setenv("SAHA_PUBLIC_MODE", "true")
@@ -168,10 +209,12 @@ def test_public_mode_guard(monkeypatch):
 
 
 def test_provider_behavior_differences_fail_loudly(monkeypatch):
-    """Differences in reasoning_effort, token limits, and JSON mode fail loudly without silent fallback."""
+    """Differences in reasoning_effort and token limits fail loudly without silent fallback."""
     monkeypatch.setenv("SAHA_WORKER_PROVIDER", "groq")
     monkeypatch.setenv("SAHA_WORKER_API_KEY_ENV", "GROQ_KEY")
     monkeypatch.setenv("GROQ_KEY", "mock-groq-key")
+    # Set explicit token limit override
+    monkeypatch.setenv("SAHA_WORKER_MAX_TOKENS_LIMIT", "2048")
 
     mock_client = MagicMock()
     with patch("backend.llm.get_client_for_config", return_value=mock_client):
@@ -180,40 +223,73 @@ def test_provider_behavior_differences_fail_loudly(monkeypatch):
             call_llm(
                 role="worker",
                 messages=[{"role": "user", "content": "test"}],
+                max_tokens=1000,
                 reasoning_effort="high",
             )
         assert "Provider 'groq' does not support reasoning_effort" in str(exc_reasoning.value)
 
-        # 2. Token limit exceeded
+        # 2. Token limit exceeded against explicit role limit
         with pytest.raises(ValueError) as exc_tokens:
             call_llm(
                 role="worker",
                 messages=[{"role": "user", "content": "test"}],
-                max_tokens=99999,
+                max_tokens=4096,
             )
-        assert "exceeds provider 'groq' maximum allowed limit" in str(exc_tokens.value)
+        assert "exceeds maximum allowed limit of 2048" in str(exc_tokens.value)
 
         # Mock completions should never have been invoked
         mock_client.chat.completions.create.assert_not_called()
 
 
 def test_egress_endpoint_includes_provider(monkeypatch, tmp_path):
-    """GET /egress returns provider name in each egress log entry."""
+    """GET /egress uses one owner token, records call for hashed id through real call_llm, and returns provider without content."""
     test_db = tmp_path / "egress_test.db"
     init_db(str(test_db))
     monkeypatch.setenv("SAHA_DB_PATH", str(test_db))
 
-    record_llm_call(
-        model="test-model",
-        latency_ms=120.0,
-        role="planner",
-        provider="groq",
-        owner_id="owner_egress_test",
-        db_path=str(test_db),
-    )
+    raw_owner_token = "saha-owner-token-for-egress-test-1234567890"
+    owner_id = hash_owner_token(raw_owner_token)
 
+    monkeypatch.setenv("SAHA_PLANNER_PROVIDER", "custom_proxy")
+    monkeypatch.setenv("SAHA_PLANNER_API_KEY_ENV", "CUSTOM_PROXY_KEY")
+    monkeypatch.setenv("CUSTOM_PROXY_KEY", "mock-proxy-key")
+
+    mock_client = MagicMock()
+    mock_resp = MagicMock()
+    mock_resp.choices = [MagicMock(message=MagicMock(content="DAG execution completed successfully", reasoning=None))]
+    mock_resp.usage = MagicMock(prompt_tokens=45, completion_tokens=12, total_tokens=57)
+    mock_client.chat.completions.create.return_value = mock_resp
+
+    sensitive_prompt = "Schedule recurring backup job for owner private workspace"
+
+    # Execute a real call_llm call with the mocked client
+    with patch("backend.llm.get_client_for_config", return_value=mock_client):
+        call_llm(
+            role="planner",
+            messages=[{"role": "user", "content": sensitive_prompt}],
+            owner_id=owner_id,
+            context_tags=["task_id:task_real_egress", "role:planner"],
+            db_path=str(test_db),
+        )
+
+    # Query GET /egress via FastAPI TestClient
     client = TestClient(backend.api.app)
-    res = client.get("/egress", headers={"X-Saha-Owner": "test-owner-token-32-chars-length"})
+    res = client.get("/egress", headers={"X-Saha-Owner": raw_owner_token})
     assert res.status_code == 200
     data = res.json()
-    assert "egress" in data
+
+    assert data["owner_id"] == owner_id
+    assert len(data["egress"]) >= 1
+
+    entry = data["egress"][0]
+    assert entry["provider"] == "custom_proxy"
+    assert entry["role"] == "planner"
+    assert entry["input_chars"] > 0
+    assert "task_id:task_real_egress" in entry["context_tags"]
+
+    # Strict check: NEVER return prompt or response content
+    assert sensitive_prompt not in res.text
+    assert "DAG execution completed" not in res.text
+    assert "content" not in entry
+    assert "prompt" not in entry
+    assert "response" not in entry

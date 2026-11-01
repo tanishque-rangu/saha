@@ -64,10 +64,10 @@ All model inference routes strictly through `backend/llm.py` via the OpenAI Pyth
 *\*Empirical averages recorded directly from real API calls in `llm_calls` SQLite telemetry table during development.*
 
 **Where Nebius Token Factory Helped:**
-- **Zero-Friction Client Integration:** Standard OpenAI SDK compatibility (`/v1/`) eliminated custom client wrappers or schema translation layers.
-- **Planner Reliability & Throughput:** Ultra-550B processed ~2,000-token prompt schemas with zero structured JSON validation failures at ~2.8s latency.
-- **Worker Execution Speed:** Super-120B delivered fast 2.4s responses for multi-step workspace code generation without hallucinating tool parameters.
-- **Hosted Multi-Model Routing:** Enabled clean architectural separation across specialized roles without managing local multi-GPU clusters.
+- Drop-in API: stock OpenAI Python SDK, only the base URL differs.
+- Three Nemotron models, three jobs: Ultra plans/replans (avg 2,530.7 ms across 22 calls), Super executes steps and writes content (avg 2,315.4 ms across 43 calls), Nano writes short drift explanations (avg 3,410.9 ms across 38 calls). Average latencies come from this project's own llm_calls telemetry.
+- reasoning_effort="none" was accepted by Ultra and Super; Nano put text in its reasoning field, so the client guards that call.
+- No GPU management: inference is hosted.
 
 ---
 
@@ -89,12 +89,33 @@ Each role can be independently configured using standard environment variables:
 > `SAHA_<ROLE>_API_KEY_ENV` specifies the *name* of the environment variable containing the secret API key (e.g. `OPENAI_API_KEY`, `GROQ_API_KEY`), never the raw key value itself.
 
 ### Privacy Guarantees Across All Providers
-All privacy statements and safety guarantees enforced by Saha apply identically to every configured provider:
+Requests to third-party providers are redacted first, but those providers receive the redacted prompts and apply their own data policies. All privacy statements and safety guarantees enforced by Saha apply identically to every configured provider:
 1. **Redaction Pass:** All messages undergo deterministic PII, token, and credential redaction prior to egress dispatch.
 2. **Tag Whitelist & Rate Limits:** Context tags are filtered against the strict identifier-only whitelist; daily and per-owner rate caps are enforced.
-3. **No Content Stored:** Neither prompt text nor response content is ever persisted to SQLite or logs.
+3. **No Content Stored:** Prompts and responses are not stored by Saha; error messages from providers are truncated and sanitized before being stored.
 4. **Provider-Tagged Egress Ledger:** The provider name is recorded in `llm_calls` and visible in `GET /egress` telemetry for complete auditability.
 5. **Public-Mode Hardening:** In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
+
+### Sample Multi-Provider Configuration
+```bash
+# Role 1: PLANNER
+SAHA_PLANNER_PROVIDER=openai
+SAHA_PLANNER_BASE_URL=https://api.openai.com/v1
+SAHA_PLANNER_API_KEY_ENV=OPENAI_API_KEY
+SAHA_PLANNER_MODEL=<model-id-from-provider-catalog>
+
+# Role 2: WORKER
+SAHA_WORKER_PROVIDER=groq
+SAHA_WORKER_BASE_URL=https://api.groq.com/openai/v1
+SAHA_WORKER_API_KEY_ENV=GROQ_API_KEY
+SAHA_WORKER_MODEL=<model-id-from-provider-catalog>
+
+# Role 3: FAST (Default: Nebius Token Factory)
+SAHA_FAST_PROVIDER=nebius
+SAHA_FAST_BASE_URL=https://api.tokenfactory.nebius.com/v1/
+SAHA_FAST_API_KEY_ENV=NEBIUS_API_KEY
+SAHA_FAST_MODEL=<model-id-from-provider-catalog>
+```
 
 ---
 

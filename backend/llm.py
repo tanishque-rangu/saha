@@ -10,12 +10,14 @@ Multi-provider configuration via environment variables per role:
   SAHA_<ROLE>_PROVIDER      (e.g., 'nebius', 'openai', 'groq', 'ollama')
   SAHA_<ROLE>_BASE_URL      (e.g., 'https://api.tokenfactory.nebius.com/v1/')
   SAHA_<ROLE>_API_KEY_ENV   (NAME of the env var holding the key, never the raw key)
-  SAHA_<ROLE>_MODEL         (e.g., 'nvidia/Nemotron-3-Ultra-550b-a55b')
+  SAHA_<ROLE>_MODEL         (e.g., '<model-id-from-provider-catalog>')
+  SAHA_<ROLE>_MAX_TOKENS_LIMIT (optional integer cap overriding unverified defaults)
 for ROLE in PLANNER, WORKER, FAST.
 
 Guarantees:
 - Reads API keys strictly via named environment variables (default: NEBIUS_API_KEY).
 - Never prints, logs, or stores raw API keys, prompt text, or response text.
+- Prompts and responses are not stored by Saha; error messages from providers are truncated and sanitized.
 - Returns ONLY `content` to callers (never reasoning_content).
 - Default max_tokens per role: PLANNER 4096, WORKER 4096, FAST 1024.
 - Configurable timeout with 1 retry on transient failures.
@@ -92,12 +94,16 @@ class RoleProviderConfig:
     model: str
 
 
+# Unverified defaults: Provider capabilities vary by host, version, and model.
+# These values are unverified defaults. Limits and JSON mode are optional; when unknown (None),
+# Saha does not pre-validate and lets any provider error surface loudly.
+# Limits can also be explicitly overridden per role via SAHA_<ROLE>_MAX_TOKENS_LIMIT.
 @dataclass
 class ProviderCapabilities:
     name: str
-    supports_reasoning_effort: bool = False
-    supports_json_mode: bool = True
-    max_tokens_limit: int = 128000
+    supports_reasoning_effort: Optional[bool] = None  # None = unknown (do not pre-validate)
+    supports_json_mode: Optional[bool] = None          # None = unknown (do not pre-validate)
+    max_tokens_limit: Optional[int] = None             # None = unconstrained / let provider error surface
 
 
 PROVIDER_CAPABILITIES: Dict[str, ProviderCapabilities] = {
@@ -105,43 +111,25 @@ PROVIDER_CAPABILITIES: Dict[str, ProviderCapabilities] = {
         name="nebius",
         supports_reasoning_effort=True,
         supports_json_mode=True,
-        max_tokens_limit=8192,
+        max_tokens_limit=None,  # Unverified default: let provider surface
     ),
     "tokenfactory": ProviderCapabilities(
         name="tokenfactory",
         supports_reasoning_effort=True,
         supports_json_mode=True,
-        max_tokens_limit=8192,
-    ),
-    "openai": ProviderCapabilities(
-        name="openai",
-        supports_reasoning_effort=True,
-        supports_json_mode=True,
-        max_tokens_limit=128000,
+        max_tokens_limit=None,
     ),
     "groq": ProviderCapabilities(
         name="groq",
-        supports_reasoning_effort=False,
-        supports_json_mode=True,
-        max_tokens_limit=8192,
+        supports_reasoning_effort=False,  # Groq rejects reasoning_effort parameter
+        supports_json_mode=None,           # Unverified default
+        max_tokens_limit=None,            # Unverified default
     ),
     "ollama": ProviderCapabilities(
         name="ollama",
-        supports_reasoning_effort=False,
-        supports_json_mode=True,
-        max_tokens_limit=8192,
-    ),
-    "anthropic": ProviderCapabilities(
-        name="anthropic",
-        supports_reasoning_effort=False,
-        supports_json_mode=True,
-        max_tokens_limit=8192,
-    ),
-    "together": ProviderCapabilities(
-        name="together",
-        supports_reasoning_effort=False,
-        supports_json_mode=True,
-        max_tokens_limit=8192,
+        supports_reasoning_effort=False,  # Ollama rejects reasoning_effort parameter
+        supports_json_mode=None,
+        max_tokens_limit=None,
     ),
 }
 
@@ -150,12 +138,32 @@ def get_provider_capabilities(provider_name: str) -> ProviderCapabilities:
     p = (provider_name or "").lower().strip()
     if p in PROVIDER_CAPABILITIES:
         return PROVIDER_CAPABILITIES[p]
+    # Unverified defaults for other hosts: do not pre-validate limits or JSON mode
     return ProviderCapabilities(
         name=p,
-        supports_reasoning_effort=False,
-        supports_json_mode=True,
-        max_tokens_limit=32768,
+        supports_reasoning_effort=None,
+        supports_json_mode=None,
+        max_tokens_limit=None,
     )
+
+
+def sanitize_error_string(error_str: Optional[str], max_len: int = 200) -> Optional[str]:
+    """Truncate error strings to at most max_len characters and sanitize message content.
+
+    Guarantees that prompts and responses are not stored by Saha; error messages from providers
+    are truncated and sanitized before being stored. Never stores anything looking like message content.
+    """
+    if not error_str:
+        return None
+    raw = str(error_str)
+    # Strip potential message content/prompts reflected in error messages
+    cleaned = re.sub(r"['\"]?(?:content|prompt|message)['\"]?\s*[:=]\s*['\"][^'\"]*['\"]", "content: '[REDACTED]'", raw, flags=re.DOTALL)
+    cleaned = re.sub(r"messages\s*[:=]\s*\[.*?\]", "messages: [[REDACTED]]", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"sk-[a-zA-Z0-9_\-]{8,}", "[KEY_REDACTED]", cleaned)
+    cleaned = " ".join(cleaned.split())
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len - 3] + "..."
+    return cleaned
 
 
 def filter_context_tags(tags: Optional[List[str]]) -> Tuple[List[str], int]:
@@ -346,11 +354,12 @@ def call_llm(
     - Enforces public-mode provider guard if SAHA_PUBLIC_MODE=true.
     - Resolves per-role provider, base_url, API key, and model.
     - Evaluates provider capability differences (reasoning_effort, token limits, JSON mode) and fails loudly.
+    - When capabilities are unknown (None), does not pre-validate; lets provider error surface loudly.
     - Enforces daily LLM call limits and per-owner caps.
     - Applies redaction pass before sending messages to any external provider.
     - Enforces strict context tag whitelist.
+    - Prompts and responses are not stored by Saha; error messages from providers are truncated and sanitized.
     - Records provider name, model, latency, tokens, and privacy metadata in llm_calls table.
-    - Never stores prompt or response text.
     - Never silently falls back to another provider.
     """
     if messages is None:
@@ -370,15 +379,20 @@ def call_llm(
     # 3. Provider capability evaluation and fail-loud behavior
     cap = get_provider_capabilities(provider)
     tokens_to_request = max_tokens or get_default_max_tokens(effective_role)
-    if tokens_to_request > cap.max_tokens_limit:
+
+    # Check max_tokens limit: optional per-role env override takes precedence
+    role_limit_env = os.getenv(f"SAHA_{effective_role.upper()}_MAX_TOKENS_LIMIT")
+    max_allowed = int(role_limit_env) if role_limit_env and role_limit_env.strip().isdigit() else cap.max_tokens_limit
+
+    if max_allowed is not None and tokens_to_request > max_allowed:
         raise ValueError(
-            f"Requested max_tokens ({tokens_to_request}) exceeds provider '{provider}' maximum allowed limit of {cap.max_tokens_limit}."
+            f"Requested max_tokens ({tokens_to_request}) exceeds maximum allowed limit of {max_allowed} for role '{effective_role}'."
         )
 
-    if reasoning_effort is not None and not cap.supports_reasoning_effort:
+    if reasoning_effort is not None and cap.supports_reasoning_effort is False:
         raise ValueError(f"Provider '{provider}' does not support reasoning_effort parameter.")
 
-    if json_mode and not cap.supports_json_mode:
+    if json_mode and cap.supports_json_mode is False:
         raise ValueError(f"Provider '{provider}' does not support JSON mode response formatting.")
 
     # 4. Resolve client and credentials
@@ -406,17 +420,17 @@ def call_llm(
         kwargs["tool_choice"] = tool_choice
     if stop:
         kwargs["stop"] = stop
-    if json_mode and cap.supports_json_mode:
+    if json_mode and cap.supports_json_mode is not False:
         kwargs["response_format"] = {"type": "json_object"}
 
     # Handle reasoning_effort / disable thinking
     if reasoning_effort is not None:
         kwargs["reasoning_effort"] = reasoning_effort
     elif DISABLE_THINKING:
-        if cap.supports_reasoning_effort:
+        if cap.supports_reasoning_effort is True:
             if "nano" not in effective_model.lower():
                 kwargs["reasoning_effort"] = "none"
-        else:
+        elif cap.supports_reasoning_effort is False:
             if os.getenv("SAHA_DISABLE_THINKING", "false").lower() in ("true", "1", "yes"):
                 raise ValueError(
                     f"Cannot disable thinking: Provider '{provider}' does not support reasoning_effort parameter."
@@ -471,6 +485,7 @@ def call_llm(
         except NotFoundError as e:
             t_end = time.perf_counter()
             latency_ms = (t_end - t_start) * 1000.0
+            sanitized_err = sanitize_error_string(f"Model not found: {e}")
             record_llm_call(
                 model=effective_model,
                 role=effective_role,
@@ -483,11 +498,11 @@ def call_llm(
                 dropped_tags=dropped_tags,
                 latency_ms=latency_ms,
                 status="error",
-                error=f"Model not found: {e}",
+                error=sanitized_err,
                 db_path=db_path,
             )
             print(
-                f"[FATAL ERROR] Model '{effective_model}' was not found on provider '{provider}': {e}",
+                f"[FATAL ERROR] Model '{effective_model}' was not found on provider '{provider}': {sanitized_err}",
                 file=sys.stderr,
             )
             raise
@@ -499,6 +514,7 @@ def call_llm(
             if attempts < max_attempts:
                 time.sleep(1.0)
                 continue
+            sanitized_err = sanitize_error_string(f"Transient failure after {attempts} attempts on {provider}: {e}")
             record_llm_call(
                 model=effective_model,
                 role=effective_role,
@@ -511,7 +527,7 @@ def call_llm(
                 dropped_tags=dropped_tags,
                 latency_ms=latency_ms,
                 status="error",
-                error=f"Transient failure after {attempts} attempts on {provider}: {e}",
+                error=sanitized_err,
                 db_path=db_path,
             )
             raise
@@ -519,13 +535,20 @@ def call_llm(
         except APIError as e:
             t_end = time.perf_counter()
             latency_ms = (t_end - t_start) * 1000.0
+            sanitized_err = sanitize_error_string(str(e))
             record_llm_call(
                 model=effective_model,
                 role=effective_role,
                 provider=provider,
+                owner_id=owner_id,
+                context_tags=valid_tags,
+                input_chars=input_chars,
+                output_chars=0,
+                redaction_count=redaction_count,
+                dropped_tags=dropped_tags,
                 latency_ms=latency_ms,
                 status="error",
-                error=str(e),
+                error=sanitized_err,
                 db_path=db_path,
             )
             raise
