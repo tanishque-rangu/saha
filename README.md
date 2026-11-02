@@ -63,11 +63,11 @@ All model inference routes strictly through `backend/llm.py` via the OpenAI Pyth
 
 *\*Empirical averages recorded directly from real API calls in `llm_calls` SQLite telemetry table during development.*
 
-**Where Nebius Token Factory Helped:**
-- Drop-in API: stock OpenAI Python SDK, only the base URL differs.
-- Three Nemotron models, three jobs: Ultra plans/replans (avg 2,530.7 ms across 22 calls), Super executes steps and writes content (avg 2,315.4 ms across 43 calls), Nano writes short drift explanations (avg 3,410.9 ms across 38 calls). Average latencies come from this project's own llm_calls telemetry.
-- reasoning_effort="none" was accepted by Ultra and Super; Nano put text in its reasoning field, so the client guards that call.
-- No GPU management: inference is hosted.
+**Where Nebius Token Factory helped:**
+- **Drop-in API:** the stock OpenAI Python SDK works with only a different base URL.
+- **Three Nemotron models, three jobs:** Ultra plans and replans, Super executes steps and writes content, Nano writes short drift explanations. Average latency in our telemetry: Ultra 2,530.7 ms (22 calls), Super 2,315.4 ms (43 calls), Nano 3,410.9 ms (38 calls).
+- **Reasoning control:** `reasoning_effort="none"` was accepted by Ultra and Super; Nano put text in its reasoning field, so the client guards that call.
+- **No GPU management:** inference is hosted, so Saha runs as a small CPU container.
 
 ---
 
