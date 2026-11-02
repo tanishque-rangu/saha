@@ -1,33 +1,35 @@
 <!DOCTYPE html>
-<html lang="en" class="dark overflow-x-hidden">
+<html lang="en" class="overflow-x-hidden">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Saha &bull; Persistent Personal AI</title>
+  <title>Saha &bull; Deterministic Agent Ledger</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Outfit, Inter, JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
-            sans: ['Inter', 'sans-serif'],
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
             display: ['Outfit', 'sans-serif'],
             mono: ['JetBrains Mono', 'monospace'],
           },
           colors: {
             saha: {
-              50: '#ecfdf5',
-              400: '#34d399',
-              500: '#10b981',
-              600: '#059669',
-              900: '#064e3b',
-              950: '#022c22',
+              50: '#F5F9F6',
+              100: '#E8F4ED',
+              200: '#D3E8DC',
+              300: '#A3D2B8',
+              500: '#2E7D52',
+              600: '#236542',
+              700: '#1A4D32',
+              800: '#153426',
+              900: '#0F251B',
             }
           }
         }
@@ -38,29 +40,38 @@
     *, *::before, *::after {
       box-sizing: border-box;
     }
-    html, body {
-      max-width: 100vw;
-      overflow-x: hidden;
-      background-color: #101715;
-      color: #F2F5F2;
+    :root {
+      --bg-canvas: #F5F4EF;
+      --card-bg: #FFFFFF;
+      --card-border: #E5E3DC;
+      --forest-primary: #153426;
+      --forest-hover: #1E4734;
+      --text-primary: #153426;
+      --text-secondary: #5C7065;
+      --text-muted: #7E9186;
+      --sage-light: #E8F4ED;
+      --sage-border: #D3E3D8;
+      --sage-accent: #2E7D52;
+    }
+    body {
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
-    .glass-panel {
-      background: #19221F;
-      backdrop-filter: blur(12px);
-      border: 1px solid #273631;
+    .saha-card {
+      background: #FFFFFF;
+      border: 1px solid var(--card-border);
+      border-radius: 1.25rem;
+      box-shadow: 0 1px 3px rgba(21, 52, 38, 0.02), 0 4px 14px rgba(21, 52, 38, 0.02);
     }
-    .glow-jade {
-      box-shadow: 0 0 24px -5px rgba(114, 214, 179, 0.22);
-    }
-    .glow-emerald {
-      box-shadow: 0 0 24px -5px rgba(114, 214, 179, 0.22);
-    }
-    .glow-amber {
-      box-shadow: 0 0 24px -5px rgba(245, 158, 11, 0.25);
-    }
-    .line-through-title {
-      text-decoration: line-through;
+    .saha-card-dark {
+      background: #153426;
+      border-radius: 1.25rem;
+      box-shadow: 0 4px 16px rgba(21, 52, 38, 0.12);
     }
     .scrollbar-none::-webkit-scrollbar {
       display: none;
@@ -69,740 +80,790 @@
       -ms-overflow-style: none;
       scrollbar-width: none;
     }
-    /* Subtle midnight-and-jade scrollbar */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #101715;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #273631;
-      border-radius: 9999px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #364A43;
+    .line-through-title {
+      text-decoration: line-through;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col font-sans selection:bg-[#72D6B3] selection:text-[#101715] overflow-x-hidden">
+<body class="selection:bg-[#153426] selection:text-white">
 
-  <!-- Header -->
-  <header class="border-b border-[#22312B] bg-[#101715]/95 backdrop-blur sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-      <div class="w-full lg:w-auto min-w-0">
-        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-          <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center p-0.5 shadow-md shadow-black/40 flex-shrink-0 overflow-hidden">
-            <img src="/assets/logo.png" alt="Saha Logo" class="w-full h-full object-contain" />
+  <!-- Slim Header -->
+  <header class="border-b border-[#E5E3DC] bg-[#F5F4EF]/95 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <!-- Left: Logo & Project Brand -->
+      <div class="flex items-center gap-3 min-w-0">
+        <a href="/" class="flex items-center gap-2.5 group">
+          <div class="w-8 h-8 rounded-lg bg-[#153426] flex items-center justify-center p-1.5 shadow-sm group-hover:bg-[#1E4734] transition">
+            <img src="/assets/logo.png" alt="Saha logo" class="w-full h-full object-contain" onerror="this.style.display='none'; document.getElementById('logoFallback').style.display='block';" />
+            <span id="logoFallback" class="hidden font-display font-bold text-white text-base leading-none">S</span>
           </div>
-          <span class="font-display font-bold text-2xl tracking-tight text-[#F2F5F2]">Saha</span>
-          <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[#72D6B3]/10 text-[#72D6B3] border border-[#72D6B3]/30">Persistent AI</span>
-          <span id="demoBadge" class="hidden px-2.5 py-0.5 text-xs font-semibold rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30">Demo Mode</span>
-          <span id="ownerBadge" class="px-2.5 py-0.5 text-[11px] font-mono rounded-full bg-[#19221F] text-[#95A7A0] border border-[#273631]" title="Your isolated private space bearer token">Space: --</span>
+          <span class="font-display font-bold text-xl tracking-tight text-[#153426]">Saha</span>
+        </a>
+
+        <div class="hidden sm:flex items-center gap-2 pl-3 border-l border-[#E5E3DC]">
+          <span id="ownerBadge" class="px-2.5 py-0.5 text-[11px] font-mono rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]" title="Your isolated private space bearer token">Space: --</span>
+          <span id="demoBadge" class="hidden px-2 py-0.5 text-xs font-semibold rounded-full bg-amber-50 text-amber-700 border border-amber-200">Demo Mode</span>
         </div>
-        <p class="text-xs sm:text-sm text-[#95A7A0] mt-1 font-medium break-words">
-          <span class="text-[#72D6B3] font-semibold">Tagline:</span> Your work should never have to start over just because your AI does.
-        </p>
       </div>
 
-      <!-- Action & Controls Bar -->
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs w-full lg:w-auto justify-start lg:justify-end">
+      <!-- Right: Real Connection Status & Utilities -->
+      <div class="flex items-center gap-2 sm:gap-3 text-xs">
+        <!-- Real Connection Status Indicator -->
+        <div id="connectionStatusIndicator" class="flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-[#E5E3DC] text-[#2E7D52] font-semibold shadow-sm">
+          <span class="w-2 h-2 rounded-full bg-[#2E7D52] animate-pulse"></span>
+          <span class="text-xs text-[#153426]">Connected</span>
+        </div>
+
         <!-- Approvals Pill -->
-        <button id="approvalsNavBtn" onclick="openApprovalsModal()" class="px-3 py-1.5 rounded-lg bg-[#19221F] border border-[#273631] hover:border-amber-500/40 text-[#F2F5F2] hover:text-white transition flex items-center gap-1.5 font-medium text-xs">
-          <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-          Approvals
-          <span id="pendingApprovalsCount" class="hidden px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-500 text-black">0</span>
+        <button id="approvalsNavBtn" onclick="openApprovalsModal()" class="px-3 py-1 rounded-full bg-white border border-[#E5E3DC] hover:border-[#153426] text-[#5C7065] hover:text-[#153426] transition flex items-center gap-1.5 font-medium shadow-sm">
+          <svg class="w-3.5 h-3.5 text-[#5C7065]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
+          <span class="hidden md:inline">Approvals</span>
+          <span id="pendingApprovalsCount" class="hidden px-1.5 py-0.2 rounded-full bg-amber-500 text-white text-[10px] font-bold">0</span>
         </button>
 
-        <!-- Privacy Egress Pill -->
-        <button onclick="openEgressModal()" class="px-3 py-1.5 rounded-lg bg-[#19221F] border border-[#273631] hover:border-[#72D6B3]/40 text-[#F2F5F2] hover:text-white transition flex items-center gap-1.5 font-medium text-xs" title="Privacy ledger: Zero raw content stored">
-          <svg class="w-3.5 h-3.5 text-[#72D6B3]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-          Privacy Ledger
+        <!-- Pair Modal -->
+        <button onclick="openPairModal()" class="px-3 py-1 rounded-full bg-white border border-[#E5E3DC] hover:border-[#153426] text-[#5C7065] hover:text-[#153426] transition flex items-center gap-1.5 font-medium shadow-sm" title="Pair companion client">
+          <svg class="w-3.5 h-3.5 text-[#5C7065]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+          <span class="hidden md:inline">Pair</span>
         </button>
 
-        <!-- Pair Link Button -->
-        <button onclick="openPairModal()" class="px-3 py-1.5 rounded-lg bg-[#1E2B26] hover:bg-[#273832] border border-[#72D6B3]/35 text-[#72D6B3] hover:text-[#8AE0C2] font-medium transition flex items-center gap-1.5 text-xs shadow-sm">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
-          Pair Device
+        <!-- Egress Modal -->
+        <button onclick="openEgressModal()" class="px-3 py-1 rounded-full bg-white border border-[#E5E3DC] hover:border-[#153426] text-[#5C7065] hover:text-[#153426] transition flex items-center gap-1.5 font-medium shadow-sm" title="Audit egress network traffic">
+          <svg class="w-3.5 h-3.5 text-[#5C7065]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064"/></svg>
+          <span class="hidden md:inline">Egress</span>
         </button>
       </div>
     </div>
   </header>
 
+  <!-- Hero Overview & Section Tabs -->
+  <section class="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-6 pb-2">
+    <!-- Eyebrow & Context Info -->
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <span class="tracking-[0.16em] uppercase text-[11px] font-semibold text-[#5C7065]">
+        FROM TASK INTENT TO DETERMINISTIC VERIFICATION
+      </span>
+      <span class="text-xs text-[#7E9186] font-medium hidden sm:inline">
+        Local workspace &bull; Continuous verification
+      </span>
+    </div>
+
+    <!-- Main Heading -->
+    <h1 class="text-2xl sm:text-3xl lg:text-4xl font-bold font-display text-[#153426] tracking-tight mt-1.5">
+      Task Execution &amp; State Ledger
+    </h1>
+
+    <!-- One-line explanation -->
+    <p class="text-sm text-[#5C7065] mt-1.5 max-w-3xl leading-relaxed">
+      Deterministic task planning, verifiable tool execution, and append-only state recovery. Zero mock data.
+    </p>
+
+    <!-- Fine Divider -->
+    <div class="border-b border-[#E5E3DC] mt-5 mb-3"></div>
+
+    <!-- Top-Level Tab Navigation -->
+    <div class="flex items-center justify-between gap-4 overflow-x-auto scrollbar-none pb-1">
+      <nav id="sectionNav" class="flex items-center gap-1 sm:gap-2">
+        <button id="tabTasks" onclick="switchSection('tasks')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-[#153426] text-white shadow-sm">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+          <span>Tasks</span>
+          <span id="taskCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 text-white font-mono">0</span>
+        </button>
+
+        <button id="tabActivity" onclick="switchSection('activity')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span>Activity</span>
+          <span id="activityCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+        </button>
+
+        <button id="tabMemory" onclick="switchSection('memory')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+          <span>Memory</span>
+          <span id="activeMemoriesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+        </button>
+
+        <button id="tabRoutines" onclick="switchSection('routines')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Routines</span>
+          <span id="routinesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+        </button>
+
+        <button id="tabPrivacy" onclick="switchSection('privacy')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          <span>Privacy</span>
+        </button>
+      </nav>
+
+      <div class="text-[11px] text-[#7E9186] font-medium hidden md:inline">
+        Runtime &bull; Deterministic verification
+      </div>
+    </div>
+  </section>
+
+  <!-- Four Compact Summary Cards -->
+  <section class="max-w-7xl mx-auto w-full px-4 sm:px-6 pt-2 pb-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <!-- Card 1: Completed (Deep Forest-Green Inverted Surface) -->
+      <div class="saha-card-dark p-5 sm:p-6 text-white flex flex-col justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#4ADE80]"></span>
+          <span class="text-xs font-semibold text-emerald-200/90 tracking-wide">Completed</span>
+        </div>
+        <div class="my-3">
+          <div class="flex items-baseline gap-1 font-display font-bold text-3xl sm:text-4xl text-white">
+            <span id="statCompletedTasks">0</span>
+            <span class="text-emerald-300/50 text-xl font-normal">/</span>
+            <span id="statTotalTasks" class="text-emerald-300/70 text-xl font-normal">0</span>
+          </div>
+        </div>
+        <div class="text-xs text-emerald-100/70 font-medium">
+          <span id="statCompletedPct">0%</span> of current tasks verified
+        </div>
+      </div>
+
+      <!-- Card 2: Verified Steps (White Card) -->
+      <div class="saha-card p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#2E7D52]"></span>
+          <span class="text-xs font-semibold text-[#5C7065] tracking-wide">Verified steps</span>
+        </div>
+        <div class="my-3">
+          <div id="statVerifiedSteps" class="font-display font-bold text-3xl sm:text-4xl text-[#153426]">
+            0
+          </div>
+        </div>
+        <div class="text-xs text-[#7E9186] font-medium">
+          Deterministic state proofs verified
+        </div>
+      </div>
+
+      <!-- Card 3: Active Tasks (White Card) -->
+      <div class="saha-card p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#8DA396]"></span>
+          <span class="text-xs font-semibold text-[#5C7065] tracking-wide">Active tasks</span>
+        </div>
+        <div class="my-3">
+          <div id="statActiveTasks" class="font-display font-bold text-3xl sm:text-4xl text-[#153426]">
+            —
+          </div>
+        </div>
+        <div class="text-xs text-[#7E9186] font-medium">
+          Executing in local runtime
+        </div>
+      </div>
+
+      <!-- Card 4: Needs Attention (White Card) -->
+      <div class="saha-card p-5 sm:p-6 flex flex-col justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-[#D97706]"></span>
+          <span class="text-xs font-semibold text-[#5C7065] tracking-wide">Needs attention</span>
+        </div>
+        <div class="my-3">
+          <div id="statAttentionTasks" class="font-display font-bold text-3xl sm:text-4xl text-[#153426]">
+            0
+          </div>
+        </div>
+        <div class="text-xs text-[#7E9186] font-medium">
+          Drift detected or paused
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- Main Content Layout -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6">
+  <main class="max-w-7xl mx-auto w-full px-4 sm:px-6 pb-16 flex-1">
 
-    <!-- Workspace Grid -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <!-- ==================== SECTION: TASKS ==================== -->
+    <div id="sectionTasks" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 
-      <!-- Left Column: Navigation Switcher, Watcher Chip & Tasks Sidebar (4 cols) -->
-      <div class="lg:col-span-4 space-y-4">
+      <!-- Left Column: Chart, Creation, Output, Audit Steps (8 cols) -->
+      <div class="lg:col-span-8 space-y-6">
 
-        <!-- Section Switcher in Sidebar (compact tab row on phones) -->
-        <nav id="sectionNav" class="glass-panel rounded-2xl p-2 flex flex-row lg:flex-col gap-1.5 overflow-x-auto scrollbar-none" aria-label="Section Switcher">
-          <button id="tabTasks" onclick="switchSection('tasks')" class="nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition whitespace-nowrap bg-[#72D6B3]/15 text-[#72D6B3] border border-[#72D6B3]/40 shadow-sm">
-            <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
-            <span>Tasks</span>
-          </button>
-          <button id="tabActivity" onclick="switchSection('activity')" class="nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap text-gray-400 hover:text-white hover:bg-gray-800/60 border border-transparent">
-            <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-            <span>Activity</span>
-          </button>
-          <button id="tabMemory" onclick="switchSection('memory')" class="nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap text-gray-400 hover:text-white hover:bg-gray-800/60 border border-transparent">
-            <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
-            <span>Memory</span>
-          </button>
-          <button id="tabRoutines" onclick="switchSection('routines')" class="nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap text-gray-400 hover:text-white hover:bg-gray-800/60 border border-transparent">
-            <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-            <span>Routines</span>
-          </button>
-          <button id="tabPrivacy" onclick="switchSection('privacy')" class="nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap text-gray-400 hover:text-white hover:bg-gray-800/60 border border-transparent">
-            <svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-            <span>Privacy</span>
-          </button>
-        </nav>
-
-        <!-- Watcher Status Chip in Sidebar -->
-        <div id="sidebarWatcherChip" class="glass-panel rounded-xl p-3 border border-[#273631] flex items-center gap-2.5 text-xs text-[#95A7A0]">
-          <span class="relative flex h-2.5 w-2.5 flex-shrink-0">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#72D6B3] opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#72D6B3]"></span>
-          </span>
-          <span id="sidebarWatcherStatusText" class="truncate font-medium text-[#F2F5F2]">Watching, checks every 60s, auto-heals left 3</span>
-        </div>
-
-        <!-- Tasks Ledger in Sidebar (Always present in DOM; active by default) -->
-        <div id="tasksSidebarCard" class="glass-panel rounded-2xl p-4 border border-[#273631]">
-          <div class="flex items-center justify-between pb-3 border-b border-[#273631]">
-            <h3 class="text-xs font-semibold text-[#95A7A0] uppercase tracking-wider">Tasks Ledger</h3>
-            <span id="taskCountBadge" class="text-xs bg-[#141C19] text-[#72D6B3] border border-[#273631] px-2.5 py-0.5 rounded-full font-mono font-medium">0</span>
+        <!-- Card: Completed Over Time Chart -->
+        <div class="saha-card p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E5E3DC]">
+            <div>
+              <h2 class="font-display font-bold text-lg text-[#153426]">Completed over time</h2>
+              <p class="text-xs text-[#5C7065] mt-0.5">Progress from recorded task executions and state updates</p>
+            </div>
+            <!-- Legend -->
+            <div class="flex items-center gap-4 text-xs font-medium">
+              <div class="flex items-center gap-1.5 text-[#153426]">
+                <span class="w-3 h-0.5 bg-[#153426] inline-block"></span>
+                <span>Completed</span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[#7E9186]">
+                <span class="w-3 h-0.5 border-t border-dashed border-[#A0AEC0] inline-block"></span>
+                <span>Total tasks</span>
+              </div>
+            </div>
           </div>
-          <div id="tasksList" class="mt-3 space-y-2 max-h-[600px] overflow-y-auto pr-1">
-            <div class="text-xs text-gray-500 py-4 text-center">Loading tasks ledger...</div>
+
+          <!-- Dynamic SVG Chart Container -->
+          <div id="completionChartContainer" class="py-4">
+            <!-- Rendered by renderCompletionChart(tasks) -->
+          </div>
+
+          <!-- Chart Footer -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between text-xs text-[#7E9186] pt-3 border-t border-[#E5E3DC] gap-2">
+            <span id="lastCompletionLabel">Last completion recorded recently</span>
+            <span id="updatesCountLabel" class="font-medium text-[#5C7065]">0 recorded updates</span>
           </div>
         </div>
 
-        <!-- Sidebar Helper Notes for Non-Task Sections (Quiet & Informative) -->
-        <div id="sidebarInfoCard" class="hidden glass-panel rounded-2xl p-4 text-xs text-gray-400 space-y-2">
-          <div id="sidebarInfoTitle" class="font-semibold text-gray-200 uppercase tracking-wider text-[11px]">Personal AI Space</div>
-          <p id="sidebarInfoText" class="text-gray-400 text-xs leading-relaxed">
-            All memories, routines, and telemetry are isolated to your private bearer token.
-          </p>
+        <!-- Card: Task Intent / Creation Form -->
+        <div id="goalSection" class="saha-card p-6">
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-[#153426]"></span>
+              <h2 class="font-display font-bold text-base text-[#153426]">New Task Intent</h2>
+            </div>
+            <span class="text-xs text-[#7E9186] font-medium">Deterministic Planner</span>
+          </div>
+
+          <div class="space-y-3">
+            <textarea id="goalInput" rows="3" class="w-full bg-[#FAF9F5] border border-[#E5E3DC] rounded-xl p-3 text-sm text-[#153426] placeholder-[#8C9E94] focus:outline-none focus:border-[#153426] transition font-sans resize-none" placeholder="Enter what you want Saha to execute, verify, and persist..."></textarea>
+
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="text-[#7E9186] font-medium">Quick intents:</span>
+                <button type="button" onclick="setGoalChip('Create two small data files with different facts about Hyderabad, combine them into a summary file, and check that https://example.com is reachable.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Hyderabad facts</button>
+                <button type="button" onclick="setGoalChip('Test read file output with deterministic reality probe.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Read file output</button>
+              </div>
+
+              <button id="createTaskBtn" onclick="createTask()" class="px-5 py-2.5 rounded-xl bg-[#153426] hover:bg-[#1E4734] text-white font-medium text-xs shadow-sm transition flex items-center gap-2 ml-auto">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+                <span>Run with Continuous Verification</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card: Task Output & Physical Evidence Panel -->
+        <div id="taskOutputPanel" class="hidden saha-card p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E3DC]">
+            <div class="flex items-center gap-2.5">
+              <div class="w-7 h-7 rounded-lg bg-[#E8F4ED] text-[#2E7D52] flex items-center justify-center">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h3 class="font-display font-bold text-sm text-[#153426]">Task Output &amp; Evidence</h3>
+                  <span id="taskOutputPathBadge" class="px-2 py-0.5 text-[11px] font-mono rounded bg-[#F5F4EF] text-[#5C7065] border border-[#E5E3DC]">output.txt</span>
+                </div>
+                <div class="text-[11px] text-[#7E9186]">
+                  <span id="taskOutputStepLabel">1 read_file step executed</span> &bull; <span id="taskOutputBytesLabel">28 bytes</span>
+                </div>
+              </div>
+            </div>
+
+            <button id="copyTaskOutputBtn" onclick="copyTaskOutput()" class="px-3 py-1.5 rounded-lg bg-white border border-[#E5E3DC] hover:border-[#153426] text-xs text-[#5C7065] hover:text-[#153426] transition flex items-center gap-1.5 font-medium shadow-sm">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+              <span>Copy Output</span>
+            </button>
+          </div>
+
+          <!-- Pre-formatted File Output Content -->
+          <div class="mt-4">
+            <pre id="taskOutputContent" class="font-mono text-xs bg-[#FAF9F5] p-4 rounded-xl border border-[#E5E3DC] text-[#153426] whitespace-pre-wrap max-h-72 overflow-y-auto leading-relaxed shadow-inner">Reading output...</pre>
+          </div>
+        </div>
+
+        <!-- Empty Task Placeholder -->
+        <div id="emptyTaskPlaceholder" class="saha-card p-12 text-center text-[#7E9186]">
+          <div class="w-12 h-12 rounded-2xl bg-[#F5F4EF] text-[#5C7065] flex items-center justify-center mx-auto mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          </div>
+          <h3 class="font-display font-bold text-base text-[#153426] mb-1">Select a task from the ledger</h3>
+          <p class="text-xs text-[#5C7065] max-w-sm mx-auto">Click any task in the right-side ledger panel to inspect its deterministic execution steps, verification probes, and drift recovery ledger.</p>
+        </div>
+
+        <!-- Card: Task Detail Card & Steps Timeline -->
+        <div id="taskDetailCard" class="hidden saha-card p-6 space-y-6">
+          <!-- Task Header -->
+          <div class="space-y-3 pb-5 border-b border-[#E5E3DC]">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span id="taskStatusPill" class="px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">
+                  COMPLETE
+                </span>
+                <span id="taskIdLabel" class="text-xs font-mono text-[#7E9186]">Task: --</span>
+              </div>
+
+              <!-- Action Controls: Run, Sabotage, Resume, Save As Routine -->
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="runTaskBtn" onclick="runActiveTask()" class="px-3 py-1.5 rounded-lg bg-[#153426] hover:bg-[#1E4734] text-white text-xs font-medium transition shadow-sm flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/></svg>
+                  <span>Execute</span>
+                </button>
+
+                <button id="sabotageBtn" onclick="sabotageActiveTask()" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-medium transition flex items-center gap-1.5" title="Induce drift to test verification and recovery">
+                  <svg class="w-3.5 h-3.5 text-amber-700" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                  <span>Test Drift</span>
+                </button>
+
+                <button id="resumeBtn" onclick="resumeActiveTask()" class="hidden px-3 py-1.5 rounded-lg bg-[#2E7D52] hover:bg-[#236542] text-white text-xs font-medium transition shadow-sm flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                  <span>Reconcile &amp; Resume</span>
+                </button>
+
+                <button id="saveAsRoutineBtn" onclick="openSaveAsRoutineModal()" class="px-3 py-1.5 rounded-lg bg-white border border-[#E5E3DC] hover:border-[#153426] text-[#5C7065] hover:text-[#153426] text-xs font-medium transition flex items-center gap-1.5 shadow-sm">
+                  <svg class="w-3.5 h-3.5 text-[#5C7065]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                  <span>Save Routine</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Goal Text -->
+            <h2 id="taskGoalLabel" class="font-display font-bold text-lg sm:text-xl text-[#153426] leading-snug">
+              Task Goal
+            </h2>
+          </div>
+
+          <!-- Drift Warning Banner -->
+          <div id="driftBanner" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+            <div class="flex items-center gap-2 font-semibold text-xs text-amber-800">
+              <svg class="w-4 h-4 text-amber-600 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+              <span>Physical Reality Drift Detected</span>
+            </div>
+            <p id="driftExplanation" class="text-xs text-amber-800/90 leading-relaxed">
+              Ledger reality mismatch detected during probe execution.
+            </p>
+            <div id="driftDetails" class="text-[11px] font-mono bg-white/70 p-2.5 rounded-lg border border-amber-200/60 text-amber-900 break-all">
+              Details
+            </div>
+          </div>
+
+          <!-- Audit Timeline & Steps -->
+          <div class="space-y-4">
+            <div class="flex items-center justify-between text-xs pb-1">
+              <div class="flex items-center gap-2">
+                <span class="w-2 h-2 rounded-full bg-[#2E7D52]"></span>
+                <span class="font-display font-bold text-sm text-[#153426]">Audit Timeline</span>
+              </div>
+              <span id="timelineStats" class="text-xs text-[#7E9186] font-medium">0 steps recorded in append-only ledger</span>
+            </div>
+
+            <!-- Steps Timeline Container -->
+            <div id="stepsTimeline" class="space-y-3">
+              <!-- Rendered by loadTaskDetail() -->
+            </div>
+          </div>
         </div>
 
       </div>
 
-      <!-- Right Column: Primary Section Views (8 cols) -->
-      <div class="lg:col-span-8 space-y-6">
+      <!-- Right Column: Tasks Ledger & Project Phases (4 cols) -->
+      <div class="lg:col-span-4 space-y-6">
 
-        <!-- ================= SECTION: TASKS ================= -->
-        <div id="sectionTasks" class="space-y-6">
-
-          <!-- Goal Input & Plan Synthesis Section -->
-          <section id="goalSection" class="glass-panel rounded-2xl p-5 sm:p-6 space-y-4 glow-jade border border-[#273631]">
-            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 border-b border-[#273631] pb-3.5">
-              <div>
-                <h2 class="text-base sm:text-lg font-bold text-[#F2F5F2] flex items-center gap-2 font-display">
-                  <span>Autonomous Task Orchestration & Plan Synthesis</span>
-                </h2>
-                <p class="text-xs text-[#95A7A0] mt-0.5 leading-relaxed">Dual-model architecture: Nemotron Ultra-550B generates deterministic multi-step plans with verification probes.</p>
-              </div>
-              <span class="text-[11px] font-mono text-[#72D6B3] bg-[#72D6B3]/10 px-2.5 py-1 rounded-full border border-[#72D6B3]/30 font-semibold">
-                PLANNER Active
-              </span>
-            </div>
-
-            <!-- Goal Input Form -->
-            <div class="flex flex-col sm:flex-row gap-3">
-              <input 
-                id="goalInput" 
-                type="text" 
-                placeholder="What should Saha accomplish? (e.g. Write a summary, check network connectivity...)"
-                class="flex-1 bg-[#121B18] border border-[#273631] rounded-xl px-4 py-2.5 text-sm text-[#F2F5F2] placeholder-[#657871] focus:outline-none focus:border-[#72D6B3] transition shadow-inner font-sans"
-                maxlength="300"
-                onkeydown="if(event.key === 'Enter') createTask()"
-              />
-              <button 
-                id="createTaskBtn"
-                onclick="createTask()" 
-                class="px-5 py-2.5 rounded-xl bg-[#72D6B3] hover:bg-[#8AE0C2] text-[#101715] font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-[#72D6B3]/20 whitespace-nowrap font-display"
-              >
-                <span>Plan Task</span>
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
-              </button>
-            </div>
-
-            <!-- Quick Demo Goal Chips -->
-            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 pt-1 text-[11px]">
-              <span class="text-[#95A7A0] font-semibold mr-1">Examples:</span>
-              <button onclick="setGoalChip(this)" class="px-2.5 py-1 bg-[#141C19] hover:bg-[#1B2723] text-[#95A7A0] hover:text-[#F2F5F2] rounded-lg border border-[#273631] transition text-left max-w-full break-words">
-                Create Hyderabad facts files, combine summary, verify reachability
-              </button>
-              <button onclick="setGoalChip(this)" class="px-2.5 py-1 bg-[#141C19] hover:bg-[#1B2723] text-[#95A7A0] hover:text-[#F2F5F2] rounded-lg border border-[#273631] transition text-left max-w-full break-words">
-                Write state verification report and test connectivity
-              </button>
-              <button onclick="setGoalChip(this)" class="px-2.5 py-1 bg-[#141C19] hover:bg-[#1B2723] text-[#95A7A0] hover:text-[#F2F5F2] rounded-lg border border-[#273631] transition text-left max-w-full break-words">
-                Synthesize ledger architecture notes and verify hashes
-              </button>
-            </div>
-          </section>
-
-          <!-- Selected Task Card -->
-          <div id="taskDetailCard" class="glass-panel rounded-2xl p-6 hidden space-y-5 border border-[#273631]">
-            <!-- Task Header -->
-            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#273631]">
-              <div>
-                <div class="flex items-center gap-2">
-                  <span id="taskStatusPill" class="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-[#141C19] text-[#95A7A0] border border-[#273631] shadow-sm">
-                    Planning
-                  </span>
-                  <span id="taskIdLabel" class="text-xs text-[#95A7A0] font-mono break-all">Task ID: --</span>
-                </div>
-                <h2 id="taskGoalLabel" class="text-lg sm:text-xl font-bold text-[#F2F5F2] mt-1.5 font-display break-words tracking-tight">--</h2>
-              </div>
-
-              <!-- Task Actions -->
-              <div class="flex flex-wrap items-center gap-2">
-                <button id="saveAsRoutineBtn" onclick="openSaveAsRoutineModal()" class="hidden px-3.5 py-2 bg-[#1B2723] hover:bg-[#23332E] border border-[#72D6B3]/35 text-[#72D6B3] text-xs font-semibold rounded-lg transition flex items-center gap-1.5 shadow-sm">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-                  Save as Routine
-                </button>
-                <button id="runTaskBtn" onclick="runActiveTask()" class="px-3.5 py-2 bg-[#141C19] hover:bg-[#1C2723] border border-[#72D6B3]/40 text-[#72D6B3] text-xs font-semibold rounded-lg transition flex items-center gap-1.5 shadow-sm">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-                  Run Task
-                </button>
-                <button id="sabotageBtn" onclick="sabotageActiveTask()" class="px-3.5 py-2 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-300 hover:text-red-200 text-xs font-semibold rounded-lg transition flex items-center gap-1.5" title="Deletes artifact directly from disk without touching database">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                  Simulate Drift
-                </button>
-                <button id="resumeBtn" onclick="resumeActiveTask()" class="px-4 py-2 bg-[#72D6B3] hover:bg-[#8AE0C2] text-[#101715] text-xs font-bold rounded-lg transition flex items-center gap-1.5 shadow-md shadow-[#72D6B3]/15">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                  Resume & Reconcile
-                </button>
-              </div>
-            </div>
-
-            <!-- Prominent Reality Drift Banner -->
-            <div id="driftBanner" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/25 p-4 glow-amber space-y-3">
-              <div class="flex items-start justify-between">
-                <div class="flex items-center gap-2.5 text-amber-400 font-bold text-sm">
-                  <svg class="w-5 h-5 text-amber-400 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                  <span>REALITY DRIFT DETECTED</span>
-                </div>
-                <span class="text-xs font-mono text-amber-300/80 bg-amber-500/10 px-2 py-0.5 rounded">FAST Model Active</span>
-              </div>
-              <div class="bg-[#101715]/90 rounded-lg p-3 border border-amber-500/20 text-xs space-y-1.5">
-                <div class="text-[#95A7A0] font-semibold uppercase text-[10px] tracking-wider">Fast Auditor Explanation (Nano-30B):</div>
-                <p id="driftExplanation" class="text-amber-200 text-sm font-medium italic">--</p>
-                <div id="driftDetails" class="text-[#95A7A0] font-mono text-[11px] pt-1 border-t border-[#25352F]">--</div>
-              </div>
-            </div>
-
-            <!-- Policy Blocked Alert (if any steps are blocked) -->
-            <div id="policyBlockedAlert" class="hidden rounded-xl border border-amber-500/40 bg-amber-950/25 p-4 space-y-2 glow-amber">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2 text-amber-300 font-bold text-sm">
-                  <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                  <span>EXECUTION PAUSED: ACTION BLOCKED BY POLICY</span>
-                </div>
-                <button onclick="openApprovalsModal()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-black rounded-lg text-xs font-bold transition shadow-sm">
-                  Review & Approve
-                </button>
-              </div>
-              <p class="text-xs text-amber-200/90 leading-relaxed">
-                One or more steps attempted an action outside your space's security policy. Review pending approvals to allow or deny.
-              </p>
-            </div>
-
-            
-            <!-- Task Output Panel (Show text produced by read_file in completed task) -->
-            <div id="taskOutputPanel" class="hidden rounded-2xl border border-[#72D6B3]/40 bg-[#141C19] p-5 space-y-3.5 shadow-lg shadow-[#72D6B3]/5">
-              <div class="flex items-center justify-between pb-2.5 border-b border-[#273631]">
-                <div class="flex items-center gap-2">
-                  <div class="w-2.5 h-2.5 rounded-full bg-[#72D6B3] shadow-sm shadow-[#72D6B3]/50"></div>
-                  <span class="text-xs sm:text-sm font-bold uppercase tracking-wider text-[#72D6B3] font-display">Task Output</span>
-                  <span id="taskOutputPathBadge" class="text-xs font-mono text-[#F2F5F2] bg-[#0E1513] px-2.5 py-1 rounded-md border border-[#273631]">--</span>
-                </div>
-                <button onclick="copyTaskOutput()" id="copyTaskOutputBtn" class="px-3 py-1 bg-[#19221F] hover:bg-[#202E29] border border-[#273631] text-[#F2F5F2] hover:text-white rounded-lg text-xs font-mono transition flex items-center gap-1.5 shadow-sm">
-                  <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3"/></svg>
-                  <span>Copy</span>
-                </button>
-              </div>
-
-              <!-- Output Content Pre -->
-              <pre id="taskOutputContent" class="text-xs sm:text-[13px] font-mono text-[#F2F5F2] bg-[#0A110F] p-4 sm:p-5 rounded-xl border border-[#22332D] overflow-x-auto whitespace-pre-wrap max-h-96 leading-relaxed selection:bg-[#72D6B3] selection:text-[#101715] tracking-normal">--</pre>
-
-              <!-- Footer with step context and bytes read -->
-              <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#95A7A0] pt-1">
-                <span id="taskOutputStepLabel">Output from read_file step</span>
-                <span id="taskOutputBytesLabel">0 bytes read</span>
-              </div>
-            </div>
-
-            <!-- Steps Timeline -->
-            <div class="space-y-3">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-semibold text-[#95A7A0] uppercase tracking-wider">Audit Timeline & Verification Probes</h3>
-                <span id="timelineStats" class="text-xs text-[#95A7A0] font-mono">0 steps</span>
-              </div>
-
-              <div id="stepsTimeline" class="space-y-3">
-                <!-- Rendered Step Cards -->
-              </div>
-            </div>
-
-          </div>
-
-          <!-- Empty State -->
-          <div id="emptyTaskPlaceholder" class="glass-panel rounded-2xl p-12 text-center space-y-3 border border-[#273631]">
-            <div class="w-12 h-12 rounded-full bg-[#141C19] border border-[#273631] mx-auto flex items-center justify-center text-[#95A7A0]">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-            </div>
-            <h3 class="text-sm font-semibold text-[#F2F5F2]">No Task Selected</h3>
-            <p class="text-xs text-[#95A7A0] max-w-sm mx-auto leading-relaxed">Select an existing task from the ledger on the left, or input a new goal above to generate an execution plan.</p>
-          </div>
-
-        </div>
-
-        <!-- ================= SECTION: ACTIVITY ================= -->
-        <div id="sectionActivity" class="hidden space-y-5">
-          <!-- Top Activity Watcher Chip -->
-          <div id="activityWatcherChip" class="glass-panel rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
-            <div class="flex items-center gap-3">
-              <span class="relative flex h-2.5 w-2.5 flex-shrink-0">
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-              </span>
-              <div>
-                <span id="activityWatcherStatusText" class="font-bold text-gray-200">Watching, checks every 60s, auto-heals left 3</span>
-                <div class="text-[11px] text-gray-500">Background loop verifies completed & paused tasks against physical probes.</div>
-              </div>
-            </div>
-            <div class="flex items-center gap-2 font-mono text-[11px]">
-              <span id="activityWatcherBudgetDay" class="px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 text-gray-400">Day: 10 heals left</span>
-            </div>
-          </div>
-
-          <!-- Activity Feed Container -->
-          <div class="glass-panel rounded-2xl p-6 space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-              <div>
-                <h2 class="text-base font-bold text-white font-display">Activity Stream</h2>
-                <p class="text-xs text-gray-400 mt-0.5">Real-time watcher telemetry, drift events, autonomous heals, and routine dispatches.</p>
-              </div>
-              <span id="activityCountBadge" class="text-xs bg-gray-800 text-gray-400 px-2.5 py-0.5 rounded-full font-mono">0 events</span>
-            </div>
-
-            <div id="activityFeedList" class="space-y-3">
-              <div class="text-xs text-gray-500 py-8 text-center">Loading activity stream...</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- ================= SECTION: MEMORY ================= -->
-        <div id="sectionMemory" class="hidden space-y-6">
-          <div class="glass-panel rounded-2xl p-6 space-y-5">
+        <!-- Card: Tasks Ledger (Styled after Project phases in Reference) -->
+        <div id="tasksSidebarCard" class="saha-card p-6">
+          <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
             <div>
-              <h2 class="text-base font-bold text-white font-display">Space Memory</h2>
-              <p class="text-xs text-gray-400 mt-1">Saha uses these notes when planning and writing. They stay in your space.</p>
+              <h2 class="font-display font-bold text-base text-[#153426]">Tasks Ledger</h2>
+              <p class="text-xs text-[#5C7065] mt-0.5">Recorded execution phases</p>
             </div>
+            <span id="tasksLedgerBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">
+              Active Space
+            </span>
+          </div>
 
-            <!-- Add Note Card -->
-            <div class="p-4 rounded-xl bg-gray-950/60 border border-gray-800 space-y-3">
-              <h3 class="text-xs font-semibold text-gray-300 uppercase tracking-wider">Add Note</h3>
-              <div class="space-y-2">
-                <textarea 
-                  id="newMemoryText" 
-                  maxlength="300" 
-                  rows="2" 
-                  oninput="updateMemoryCounter()"
-                  placeholder="e.g. Always generate concise test summaries, prefer Python over Bash, keep port 8000 default..." 
-                  class="w-full bg-gray-900 border border-gray-700 rounded-xl px-3.5 py-2 text-xs text-gray-100 placeholder-gray-500 focus:outline-none focus:border-emerald-500 transition resize-none font-sans"
-                ></textarea>
-                <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <label class="text-[11px] text-gray-400 font-medium">Kind:</label>
-                    <select id="newMemoryKind" class="bg-gray-900 border border-gray-700 text-gray-200 text-xs rounded-lg px-2 py-1 focus:outline-none">
-                      <option value="note">Note</option>
-                      <option value="fact">Fact</option>
-                      <option value="preference">Preference</option>
-                    </select>
-                  </div>
-                  <div class="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end">
-                    <span id="memoryCharCounter" class="text-[11px] font-mono text-gray-500">0 / 300</span>
-                    <button id="addMemoryBtn" onclick="handleAddMemory()" class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition shadow-sm">
-                      Add Note
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <div id="memoryAddError" class="hidden text-xs text-rose-400 pt-1"></div>
-            </div>
-
-            <!-- Proposed by Saha Block -->
-            <div class="p-4 rounded-xl bg-indigo-950/20 border border-indigo-500/30 space-y-3">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <svg class="w-4 h-4 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-                  Proposed by Saha
-                </h3>
-                <span id="proposalsCountBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">0 proposals</span>
-              </div>
-              <p class="text-xs text-gray-400">Suggestions automatically detected during task verification. Approve to incorporate into your planning prompts.</p>
-              
-              <div id="proposedMemoriesList" class="space-y-2 pt-1">
-                <div class="text-xs text-gray-500 py-3 text-center">No pending memory proposals.</div>
-              </div>
-            </div>
-
-            <!-- Active Memories List -->
-            <div class="space-y-3 pt-2 border-t border-gray-800">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-semibold text-gray-300 uppercase tracking-wider">Active Space Notes</h3>
-                <span id="activeMemoriesCountBadge" class="text-xs font-mono text-gray-500">0 / 50 active</span>
-              </div>
-              <div id="activeMemoriesList" class="space-y-2">
-                <div class="text-xs text-gray-500 py-4 text-center">Loading memories...</div>
-              </div>
-            </div>
-
+          <!-- Tasks List Container -->
+          <div id="tasksList" class="mt-4 space-y-2.5 max-h-[540px] overflow-y-auto scrollbar-none pr-1">
+            <div class="text-xs text-[#7E9186] py-6 text-center">Loading ledger tasks...</div>
           </div>
         </div>
 
-        <!-- ================= SECTION: ROUTINES ================= -->
-        <div id="sectionRoutines" class="hidden space-y-6">
-          <div class="glass-panel rounded-2xl p-6 space-y-5">
-            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-gray-800">
+        <!-- Card: Task Progress Stages (Planning, Execution, Verification, Recovery) -->
+        <div class="saha-card p-6">
+          <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+            <h3 class="font-display font-bold text-sm text-[#153426]">Execution Stages</h3>
+            <span class="text-[10px] uppercase font-semibold text-[#5C7065] tracking-wider">Deterministic Loop</span>
+          </div>
+
+          <div class="mt-4 space-y-3 text-xs">
+            <div class="flex items-start gap-3 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+              <div class="w-6 h-6 rounded-full bg-[#153426] text-white flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5">1</div>
               <div>
-                <h2 class="text-base font-bold text-white font-display">Saved Routines</h2>
-                <p class="text-xs text-gray-400 mt-0.5">Recurring skills saved from verified tasks. The background watcher executes due schedules.</p>
+                <div class="font-semibold text-[#153426]">Planning</div>
+                <div class="text-[11px] text-[#5C7065]">Deconstruct goal into deterministic probe-backed steps</div>
               </div>
-              <span id="routinesCountBadge" class="text-xs bg-gray-800 text-gray-400 px-2.5 py-0.5 rounded-full font-mono">0 saved</span>
             </div>
 
-            <div id="routinesList" class="space-y-3">
-              <div class="text-xs text-gray-500 py-6 text-center">Loading saved routines...</div>
+            <div class="flex items-start gap-3 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+              <div class="w-6 h-6 rounded-full bg-[#E8F4ED] text-[#2E7D52] flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5 border border-[#D3E3D8]">2</div>
+              <div>
+                <div class="font-semibold text-[#153426]">Execution</div>
+                <div class="text-[11px] text-[#5C7065]">Isolated tools with policy and egress restrictions</div>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+              <div class="w-6 h-6 rounded-full bg-[#E8F4ED] text-[#2E7D52] flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5 border border-[#D3E3D8]">3</div>
+              <div>
+                <div class="font-semibold text-[#153426]">Verification</div>
+                <div class="text-[11px] text-[#5C7065]">Physical reality probes verify disk, process &amp; network</div>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-3 p-2.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+              <div class="w-6 h-6 rounded-full bg-[#E8F4ED] text-[#2E7D52] flex items-center justify-center font-bold text-[11px] shrink-0 mt-0.5 border border-[#D3E3D8]">4</div>
+              <div>
+                <div class="font-semibold text-[#153426]">Recovery</div>
+                <div class="text-[11px] text-[#5C7065]">Append-only reconciliation automatically repairs drift</div>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- ================= SECTION: PRIVACY ================= -->
-        <div id="sectionPrivacy" class="hidden space-y-6">
-          
-          <!-- (a) Permissions Card -->
-          <div class="glass-panel rounded-2xl p-6 space-y-4">
-            <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-              <div>
-                <h2 class="text-base font-bold text-white font-display">Permissions & Policy</h2>
-                <p class="text-xs text-gray-400 mt-0.5">Deterministic execution boundaries enforced in local code.</p>
-              </div>
-              <span class="text-xs font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">Local Policy</span>
-            </div>
-
-            <!-- Auto-Heal Toggle -->
-            <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-between gap-4">
-              <div>
-                <div class="text-xs font-bold text-gray-200">Autonomous Auto-Heal on Drift</div>
-                <div class="text-[11px] text-gray-400 mt-0.5">When reality drift is detected by probes, attempt bounded single-step healing within hourly budget.</div>
-              </div>
-              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
-                <input type="checkbox" id="privacyAutoHealToggle" onchange="toggleAutoHealPolicy(this.checked)" class="sr-only peer">
-                <div class="w-11 h-6 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
-            </div>
-            <div id="policyUpdateMsg" class="hidden text-xs py-1"></div>
-
-            <!-- Policy Rules Display -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-1">
-              <div class="p-3 rounded-xl bg-gray-950/70 border border-gray-800 space-y-2">
-                <div class="text-[10px] uppercase font-bold text-gray-400">Permitted Tools</div>
-                <div id="policyAllowedTools" class="flex flex-wrap gap-1 font-mono text-[11px] text-emerald-400">
-                  <span class="px-2 py-0.5 rounded bg-gray-900 border border-gray-800">Loading...</span>
-                </div>
-              </div>
-              <div class="p-3 rounded-xl bg-gray-950/70 border border-gray-800 space-y-2">
-                <div class="text-[10px] uppercase font-bold text-gray-400">Permitted Domains</div>
-                <div id="policyAllowedDomains" class="flex flex-wrap gap-1 font-mono text-[11px] text-indigo-400">
-                  <span class="px-2 py-0.5 rounded bg-gray-900 border border-gray-800">Loading...</span>
-                </div>
-              </div>
-            </div>
+        <!-- Card: Runtime & Watcher Status -->
+        <div id="sidebarInfoCard" class="saha-card p-6">
+          <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+            <h3 id="sidebarInfoTitle" class="font-display font-bold text-sm text-[#153426]">Runtime Status</h3>
+            <span id="sidebarWatcherChip" class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">
+              Active
+            </span>
           </div>
-
-          <!-- (b) What Left Your Space Card -->
-          <div class="glass-panel rounded-2xl p-6 space-y-4">
-            <div>
-              <h2 class="text-base font-bold text-white font-display">What Left Your Space</h2>
-              <p class="text-xs text-gray-400 mt-1">Prompts and responses are not stored. Only character lengths, redactions, and call metadata are audited in the privacy ledger.</p>
-            </div>
-
-            <!-- Compact Metrics Row -->
-            <div class="grid grid-cols-3 gap-3">
-              <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-                <div class="text-[10px] uppercase font-bold text-gray-400">Total Calls</div>
-                <div id="privacyEgressCalls" class="text-base sm:text-lg font-bold font-mono text-white mt-0.5">0</div>
-              </div>
-              <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-                <div class="text-[10px] uppercase font-bold text-gray-400">Chars Sent / Received</div>
-                <div id="privacyEgressChars" class="text-base sm:text-lg font-bold font-mono text-emerald-400 mt-0.5">0 / 0</div>
-              </div>
-              <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-                <div class="text-[10px] uppercase font-bold text-gray-400">Redactions</div>
-                <div id="privacyEgressRedactions" class="text-base sm:text-lg font-bold font-mono text-amber-400 mt-0.5">0</div>
-              </div>
-            </div>
-
-            <!-- Compact Egress Table -->
-            <div class="overflow-x-auto border border-gray-800 rounded-xl max-h-[300px]">
-              <table class="w-full text-left text-xs">
-                <thead class="bg-gray-950 text-gray-400 font-mono text-[11px] sticky top-0 border-b border-gray-800">
-                  <tr>
-                    <th class="p-2.5">Time</th>
-                    <th class="p-2.5">Role</th>
-                    <th class="p-2.5">Model</th>
-                    <th class="p-2.5">Tags</th>
-                    <th class="p-2.5 text-right">In / Out</th>
-                    <th class="p-2.5 text-right">Redactions</th>
-                  </tr>
-                </thead>
-                <tbody id="privacyEgressTableBody" class="divide-y divide-gray-800 font-mono">
-                  <tr><td colspan="6" class="p-4 text-center text-gray-500">Loading audit log...</td></tr>
-                </tbody>
-              </table>
-            </div>
+          <p id="sidebarInfoText" class="text-xs text-[#5C7065] mt-3 leading-relaxed">
+            Append-only SQLite ledger running in local workspace with full owner isolation.
+          </p>
+          <div id="sidebarWatcherStatusText" class="mt-2 text-[11px] font-mono text-[#7E9186]">
+            Watcher: Idle
           </div>
-
-          <!-- (c) Your Space: Device Pairing & Reset Card -->
-          <div class="glass-panel rounded-2xl p-6 space-y-4">
-            <div>
-              <h2 class="text-base font-bold text-white font-display">Your Space</h2>
-              <p class="text-xs text-gray-400 mt-0.5">Manage access tokens or purge your workspace data.</p>
-            </div>
-
-            <!-- Pair Another Device -->
-            <div class="p-4 rounded-xl bg-gray-900 border border-gray-800 space-y-3">
-              <div class="flex items-center justify-between">
-                <div>
-                  <div class="text-xs font-bold text-gray-200">Pair Another Device</div>
-                  <div class="text-[11px] text-gray-400 mt-0.5">Generate a direct pairing link containing your bearer token in the URL fragment.</div>
-                </div>
-                <button onclick="generatePairLinkInPrivacy()" class="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition">
-                  Create Link
-                </button>
-              </div>
-
-              <div id="privacyPairContainer" class="hidden space-y-2 pt-2 border-t border-gray-800">
-                <div class="flex gap-2">
-                  <input id="privacyPairUrlInput" type="text" readonly class="flex-1 bg-gray-950 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 font-mono" />
-                  <button onclick="copyPrivacyPairUrl()" id="privacyCopyPairBtn" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition">
-                    Copy
-                  </button>
-                </div>
-                <div class="text-[11px] text-amber-300/90 bg-amber-950/30 p-2.5 rounded-lg border border-amber-500/30">
-                  <strong class="text-amber-400">Security Warning:</strong> Anyone with this link gains full access to this space. Keep it private.
-                </div>
-              </div>
-            </div>
-
-            <!-- Delete Space -->
-            <div class="p-4 rounded-xl bg-rose-950/20 border border-rose-800/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div>
-                <div class="text-xs font-bold text-rose-300">Delete My Space</div>
-                <div class="text-[11px] text-gray-400 mt-0.5">Permanently erase all tasks, files, memories, routines, and logs for this owner.</div>
-              </div>
-              <button onclick="confirmDeleteSpace()" class="px-4 py-2 bg-rose-900/80 hover:bg-rose-800 border border-rose-700 text-rose-100 rounded-lg text-xs font-semibold transition whitespace-nowrap shadow-sm">
-                Delete Space
-              </button>
-            </div>
-          </div>
-
         </div>
 
       </div>
 
     </div>
 
+    <!-- ==================== SECTION: ACTIVITY ==================== -->
+    <div id="sectionActivity" class="hidden space-y-6">
+      <div class="saha-card p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E5E3DC]">
+          <div>
+            <h2 class="font-display font-bold text-lg text-[#153426]">Activity Stream</h2>
+            <p class="text-xs text-[#5C7065] mt-0.5">Real-time background watcher triggers, routines, and system events</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="activityWatcherChip" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">
+              Watcher: Idle
+            </span>
+            <span id="activityWatcherBudgetDay" class="px-2.5 py-1 text-xs font-mono rounded-full bg-white border border-[#E5E3DC] text-[#5C7065]">
+              Budget: --
+            </span>
+          </div>
+        </div>
+        <div id="activityWatcherStatusText" class="hidden text-xs font-mono text-[#7E9186] mt-2">Watcher status</div>
+
+        <div id="activityFeedList" class="mt-4 space-y-3">
+          <div class="text-xs text-[#7E9186] py-8 text-center">Loading activity feed...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== SECTION: MEMORY ==================== -->
+    <div id="sectionMemory" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Active Memories (7 cols) -->
+        <div class="lg:col-span-7 space-y-6">
+          <div class="saha-card p-6">
+            <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+              <div>
+                <h2 class="font-display font-bold text-base text-[#153426]">Active Memories</h2>
+                <p class="text-xs text-[#5C7065] mt-0.5">Curated knowledge retrieved across agent executions</p>
+              </div>
+              <span id="activeMemoriesCountBadge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">0</span>
+            </div>
+
+            <!-- Add Memory Form -->
+            <div class="mt-4 p-4 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] space-y-3">
+              <div class="flex items-center justify-between text-xs">
+                <span class="font-semibold text-[#153426]">Add Permanent Memory</span>
+                <span id="memoryCharCounter" class="text-[11px] font-mono text-[#7E9186]">0 / 500</span>
+              </div>
+              <textarea id="newMemoryText" rows="2" oninput="updateMemoryCounter()" class="w-full bg-white border border-[#E5E3DC] rounded-xl p-3 text-xs text-[#153426] placeholder-[#8C9E94] focus:outline-none focus:border-[#153426] transition font-sans resize-none" placeholder="Remember a fact, preference, or workspace instruction..."></textarea>
+              <div class="flex items-center justify-between gap-3">
+                <select id="newMemoryKind" class="bg-white border border-[#E5E3DC] rounded-lg px-2.5 py-1 text-xs text-[#153426] focus:outline-none">
+                  <option value="fact">Fact</option>
+                  <option value="preference">Preference</option>
+                  <option value="rule">Rule</option>
+                  <option value="contact">Contact</option>
+                </select>
+                <button id="addMemoryBtn" onclick="handleAddMemory()" class="px-4 py-1.5 rounded-lg bg-[#153426] hover:bg-[#1E4734] text-white text-xs font-medium transition shadow-sm">
+                  Save Memory
+                </button>
+              </div>
+              <div id="memoryAddError" class="hidden text-[11px] text-red-600 font-medium"></div>
+            </div>
+
+            <div id="activeMemoriesList" class="mt-4 space-y-2.5">
+              <div class="text-xs text-[#7E9186] py-6 text-center">Loading memories...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Memory Proposals (5 cols) -->
+        <div class="lg:col-span-5 space-y-6">
+          <div class="saha-card p-6">
+            <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+              <div>
+                <h2 class="font-display font-bold text-base text-[#153426]">Proposed Memories</h2>
+                <p class="text-xs text-[#5C7065] mt-0.5">Learned by agent during task runs</p>
+              </div>
+              <span id="proposalsCountBadge" class="text-xs font-mono px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">0</span>
+            </div>
+
+            <div id="proposedMemoriesList" class="mt-4 space-y-3">
+              <div class="text-xs text-[#7E9186] py-6 text-center">No pending memory proposals.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== SECTION: ROUTINES ==================== -->
+    <div id="sectionRoutines" class="hidden space-y-6">
+      <div class="saha-card p-6">
+        <div class="flex items-center justify-between pb-4 border-b border-[#E5E3DC]">
+          <div>
+            <h2 class="font-display font-bold text-lg text-[#153426]">Recurring Routines</h2>
+            <p class="text-xs text-[#5C7065] mt-0.5">Automated skills triggered on deterministic schedules</p>
+          </div>
+          <span id="routinesCountBadge" class="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[#E8F4ED] text-[#2E7D52] border border-[#D3E3D8]">0</span>
+        </div>
+
+        <div id="routinesList" class="mt-4 space-y-3">
+          <div class="text-xs text-[#7E9186] py-8 text-center">Loading routines...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== SECTION: PRIVACY & EGRESS ==================== -->
+    <div id="sectionPrivacy" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Policy & Auto-Heal (6 cols) -->
+        <div class="lg:col-span-6 space-y-6">
+          <div class="saha-card p-6 space-y-4">
+            <div class="pb-3 border-b border-[#E5E3DC]">
+              <h2 class="font-display font-bold text-base text-[#153426]">Security &amp; Healing Policy</h2>
+              <p class="text-xs text-[#5C7065] mt-0.5">Control automatic drift reconciliation and tool allowances</p>
+            </div>
+
+            <div class="flex items-center justify-between p-3.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+              <div>
+                <div class="font-semibold text-xs text-[#153426]">Autonomous Drift Healing</div>
+                <div class="text-[11px] text-[#5C7065]">Allow agent to automatically replay and restore drifted files</div>
+              </div>
+              <input id="privacyAutoHealToggle" type="checkbox" onchange="toggleAutoHealPolicy()" class="w-4 h-4 accent-[#153426] cursor-pointer" />
+            </div>
+
+            <div id="policyUpdateMsg" class="hidden text-xs text-[#2E7D52] font-medium"></div>
+
+            <div class="space-y-2 text-xs">
+              <div class="text-[#5C7065] font-medium">Allowed Tools in Isolated Sandbox:</div>
+              <div id="policyAllowedTools" class="text-[11px] font-mono bg-[#FAF9F5] p-2.5 rounded-lg border border-[#E5E3DC] text-[#153426]">write_file, read_file, shell_cmd</div>
+            </div>
+
+            <div class="space-y-2 text-xs">
+              <div class="text-[#5C7065] font-medium">Whitelisted Egress Domains:</div>
+              <div id="policyAllowedDomains" class="text-[11px] font-mono bg-[#FAF9F5] p-2.5 rounded-lg border border-[#E5E3DC] text-[#153426]">example.com</div>
+            </div>
+
+            <div id="policyBlockedAlert" class="hidden p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+              Egress alert: Unauthorized outbound requests blocked.
+            </div>
+
+            <div class="pt-2">
+              <button onclick="confirmDeleteSpace()" class="text-xs text-red-600 hover:text-red-700 font-medium">
+                Reset Private Space &amp; Clear Local Token
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Egress & Companion Pairing (6 cols) -->
+        <div class="lg:col-span-6 space-y-6">
+          <div class="saha-card p-6 space-y-4">
+            <div class="pb-3 border-b border-[#E5E3DC]">
+              <h2 class="font-display font-bold text-base text-[#153426]">Companion Pairing &amp; Egress</h2>
+              <p class="text-xs text-[#5C7065] mt-0.5">Secure private space pairing URL and outbound call log</p>
+            </div>
+
+            <div id="privacyPairContainer" class="p-3.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] space-y-2">
+              <div class="flex items-center justify-between text-xs font-semibold text-[#153426]">
+                <span>Pair URL (Includes Fragment)</span>
+                <button id="privacyCopyPairBtn" onclick="copyPrivacyPairUrl()" class="text-[#2E7D52] hover:text-[#153426] text-xs font-medium">Copy Link</button>
+              </div>
+              <input id="privacyPairUrlInput" type="text" readonly class="w-full bg-white border border-[#E5E3DC] rounded-lg p-2 text-[11px] font-mono text-[#5C7065] focus:outline-none" value="Loading pair URL..." />
+            </div>
+
+            <!-- Egress Quick Counts -->
+            <div class="grid grid-cols-3 gap-3 text-center">
+              <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+                <div id="privacyEgressCalls" class="font-display font-bold text-lg text-[#153426]">0</div>
+                <div class="text-[10px] text-[#5C7065] font-medium">Calls</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+                <div id="privacyEgressChars" class="font-display font-bold text-lg text-[#153426]">0</div>
+                <div class="text-[10px] text-[#5C7065] font-medium">Bytes</div>
+              </div>
+              <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+                <div id="privacyEgressRedactions" class="font-display font-bold text-lg text-[#153426]">0</div>
+                <div class="text-[10px] text-[#5C7065] font-medium">Redacted</div>
+              </div>
+            </div>
+
+            <!-- Egress Table in Privacy -->
+            <div class="border border-[#E5E3DC] rounded-xl overflow-hidden text-xs">
+              <table class="w-full text-left">
+                <thead class="bg-[#FAF9F5] border-b border-[#E5E3DC] text-[#5C7065] text-[11px]">
+                  <tr>
+                    <th class="p-2.5">Domain</th>
+                    <th class="p-2.5">Status</th>
+                    <th class="p-2.5 text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody id="privacyEgressTableBody" class="divide-y divide-[#E5E3DC]">
+                  <tr><td colspan="3" class="p-3 text-center text-[#7E9186]">No egress traffic recorded.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
   </main>
 
-  <!-- ================= MODALS ================= -->
+  <!-- ==================== MODALS ==================== -->
 
-  <!-- MODAL: Save Task As Routine -->
-  <div id="saveAsRoutineModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-gray-900 border border-gray-700 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-          Save Task as Routine
-        </h3>
-        <button onclick="closeSaveAsRoutineModal()" class="text-gray-400 hover:text-white">&times;</button>
+  <!-- Approvals Modal -->
+  <div id="approvalsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl border border-[#E5E3DC] w-full max-w-lg p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+          <h3 class="font-display font-bold text-base text-[#153426]">Pending Tool Approvals</h3>
+        </div>
+        <button onclick="closeApprovalsModal()" class="text-[#7E9186] hover:text-[#153426]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
       </div>
 
-      <p class="text-xs text-gray-400">Save this verified task plan as a reusable routine. You can run it on demand or schedule it recurringly.</p>
+      <div id="approvalsList" class="space-y-3 max-h-80 overflow-y-auto">
+        <div class="text-xs text-[#7E9186] py-6 text-center">No pending approvals required.</div>
+      </div>
+
+      <div class="pt-3 border-t border-[#E5E3DC] flex justify-end">
+        <button onclick="closeApprovalsModal()" class="px-4 py-2 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] text-xs font-semibold text-[#153426] hover:bg-[#F0EFEB]">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Egress Modal -->
+  <div id="egressModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl border border-[#E5E3DC] w-full max-w-2xl p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+        <div>
+          <h3 class="font-display font-bold text-base text-[#153426]">Network Egress Audit Log</h3>
+          <p class="text-xs text-[#5C7065] mt-0.5">Recorded outbound HTTP calls and redactions</p>
+        </div>
+        <button onclick="closeEgressModal()" class="text-[#7E9186] hover:text-[#153426]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-3 text-center">
+        <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+          <div id="egressTotalCalls" class="font-display font-bold text-lg text-[#153426]">0</div>
+          <div class="text-[10px] text-[#5C7065]">Total Calls</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+          <div id="egressTotalChars" class="font-display font-bold text-lg text-[#153426]">0</div>
+          <div class="text-[10px] text-[#5C7065]">Bytes Exchanged</div>
+        </div>
+        <div class="p-3 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC]">
+          <div id="egressTotalRedactions" class="font-display font-bold text-lg text-[#153426]">0</div>
+          <div class="text-[10px] text-[#5C7065]">Redacted Secrets</div>
+        </div>
+      </div>
+
+      <div id="egressTableContainer" class="border border-[#E5E3DC] rounded-xl overflow-hidden max-h-60 overflow-y-auto text-xs">
+        <table class="w-full text-left">
+          <thead class="bg-[#FAF9F5] border-b border-[#E5E3DC] text-[#5C7065] text-[11px] sticky top-0">
+            <tr>
+              <th class="p-2.5">Domain</th>
+              <th class="p-2.5">Path / Method</th>
+              <th class="p-2.5">Status</th>
+              <th class="p-2.5 text-right">Time</th>
+            </tr>
+          </thead>
+          <tbody id="egressTableBody" class="divide-y divide-[#E5E3DC]">
+            <tr><td colspan="4" class="p-4 text-center text-[#7E9186]">No outbound network requests recorded.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pt-3 border-t border-[#E5E3DC] flex justify-end">
+        <button onclick="closeEgressModal()" class="px-4 py-2 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] text-xs font-semibold text-[#153426] hover:bg-[#F0EFEB]">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pair Modal -->
+  <div id="pairModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl border border-[#E5E3DC] w-full max-w-md p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+        <h3 class="font-display font-bold text-base text-[#153426]">Pair Companion Client</h3>
+        <button onclick="closePairModal()" class="text-[#7E9186] hover:text-[#153426]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <p class="text-xs text-[#5C7065] leading-relaxed">
+        Use this URL to open your private space on a companion mobile browser or secondary device. The token remains in the URL fragment and is never sent to intermediate proxies.
+      </p>
+
+      <div class="space-y-2">
+        <input id="pairUrlInput" type="text" readonly class="w-full bg-[#FAF9F5] border border-[#E5E3DC] rounded-xl p-3 text-xs font-mono text-[#153426] focus:outline-none" value="" />
+        <button id="copyPairBtn" onclick="copyPairUrl()" class="w-full py-2.5 rounded-xl bg-[#153426] hover:bg-[#1E4734] text-white text-xs font-semibold transition shadow-sm">
+          Copy Pairing URL
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Save as Routine Modal -->
+  <div id="saveAsRoutineModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl border border-[#E5E3DC] w-full max-w-md p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+        <h3 class="font-display font-bold text-base text-[#153426]">Save Task as Routine</h3>
+        <button onclick="closeSaveAsRoutineModal()" class="text-[#7E9186] hover:text-[#153426]">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
 
       <div class="space-y-3">
         <div>
-          <label class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider block mb-1">Routine Name (max 60 chars)</label>
-          <input id="routineNameInput" type="text" maxlength="60" placeholder="e.g. Daily Health & Diagnostic Probe" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500" />
+          <label class="block text-xs font-medium text-[#5C7065] mb-1">Routine Name</label>
+          <input id="routineNameInput" type="text" class="w-full bg-[#FAF9F5] border border-[#E5E3DC] rounded-xl p-2.5 text-xs text-[#153426] focus:outline-none focus:border-[#153426]" placeholder="e.g. Daily Workspace Fact Check" />
         </div>
         <div>
-          <label class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider block mb-1">Description (max 200 chars)</label>
-          <input id="routineDescInput" type="text" maxlength="200" placeholder="e.g. Runs system state probe and tests reachability" class="w-full bg-gray-950 border border-gray-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-indigo-500" />
+          <label class="block text-xs font-medium text-[#5C7065] mb-1">Description</label>
+          <textarea id="routineDescInput" rows="2" class="w-full bg-[#FAF9F5] border border-[#E5E3DC] rounded-xl p-2.5 text-xs text-[#153426] focus:outline-none focus:border-[#153426] resize-none" placeholder="Explain what this routine verifies..."></textarea>
         </div>
-        <div id="saveRoutineError" class="hidden text-xs text-rose-400 bg-rose-950/30 p-2.5 rounded-lg border border-rose-800"></div>
-      </div>
-
-      <div class="pt-2 flex justify-end gap-2">
-        <button onclick="closeSaveAsRoutineModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-xs font-medium transition">
-          Cancel
-        </button>
-        <button id="saveRoutineSubmitBtn" onclick="submitSaveTaskAsRoutine()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition">
+        <div id="saveRoutineError" class="hidden text-xs text-red-600 font-medium"></div>
+        <button id="saveRoutineSubmitBtn" onclick="submitSaveTaskAsRoutine()" class="w-full py-2.5 rounded-xl bg-[#153426] hover:bg-[#1E4734] text-white text-xs font-semibold transition shadow-sm">
           Save Routine
         </button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL: Approvals Center (Preserves #approvalsModal and #approvalsList) -->
-  <div id="approvalsModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-gray-900 border border-gray-700 rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
-      <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
-          Policy Approvals Center
-        </h3>
-        <button onclick="closeApprovalsModal()" class="text-gray-400 hover:text-white">&times;</button>
-      </div>
-
-      <p class="text-xs text-gray-400">
-        Saha enforces security policies in deterministic code. When an action requires privileges outside your policy, it is paused here for your explicit authorization.
-      </p>
-
-      <div id="approvalsList" class="flex-1 overflow-y-auto space-y-3 pr-1">
-        <div class="text-xs text-gray-500 py-6 text-center">Loading approvals...</div>
-      </div>
-
-      <div class="pt-3 border-t border-gray-800 flex justify-end">
-        <button onclick="closeApprovalsModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-xs font-medium transition">
-          Close
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: Device Pairing (Preserves #pairModal, #pairUrlInput, #copyPairBtn) -->
-  <div id="pairModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-gray-900 border border-gray-700 rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-        <h3 class="text-base font-bold text-white flex items-center gap-2">
-          <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
-          Pair Another Device
-        </h3>
-        <button onclick="closePairModal()" class="text-gray-400 hover:text-white">&times;</button>
-      </div>
-
-      <p class="text-xs text-gray-400">
-        Use this URL on your phone or other computer to access this private space. Your token is preserved in the URL fragment.
-      </p>
-
-      <div class="space-y-2">
-        <label class="text-[11px] font-semibold text-gray-300 uppercase tracking-wider block">Pairing URL</label>
-        <div class="flex gap-2">
-          <input id="pairUrlInput" type="text" readonly class="flex-1 bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-300 font-mono select-all focus:outline-none" />
-          <button onclick="copyPairUrl()" id="copyPairBtn" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold transition">
-            Copy
-          </button>
-        </div>
-      </div>
-
-      <div class="bg-amber-950/30 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 space-y-1">
-        <div class="font-bold flex items-center gap-1.5 text-amber-400">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-          Security Notice: Bearer-Token Pairing
-        </div>
-        <p class="text-[11px] leading-relaxed text-amber-200/90">
-          Anyone with this link can access your private workspace and execute tasks within your policy rules. Keep it private.
-        </p>
-      </div>
-
-      <div class="pt-2 flex justify-end">
-        <button onclick="closePairModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-xs font-medium transition">
-          Close
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL: Privacy Egress Ledger (Preserves all original egress element IDs) -->
-  <div id="egressModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass-panel bg-gray-900 border border-gray-700 rounded-2xl max-w-3xl w-full p-6 space-y-4 shadow-2xl max-h-[85vh] flex flex-col">
-      <div class="flex items-center justify-between pb-3 border-b border-gray-800">
-        <div>
-          <h3 class="text-base font-bold text-white flex items-center gap-2">
-            <svg class="w-5 h-5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-            Privacy Egress Ledger
-          </h3>
-          <p class="text-xs text-gray-400 mt-0.5">Audit log of outbound model calls. Zero raw prompt or response content is ever stored.</p>
-        </div>
-        <button onclick="closeEgressModal()" class="text-gray-400 hover:text-white">&times;</button>
-      </div>
-
-      <!-- Stats row -->
-      <div class="grid grid-cols-3 gap-3">
-        <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-          <div class="text-[10px] uppercase font-bold text-gray-400">Total Calls</div>
-          <div id="egressTotalCalls" class="text-lg font-bold font-mono text-white mt-0.5">0</div>
-        </div>
-        <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-          <div class="text-[10px] uppercase font-bold text-gray-400">Total Chars Sent/Rcvd</div>
-          <div id="egressTotalChars" class="text-lg font-bold font-mono text-emerald-400 mt-0.5">0 / 0</div>
-        </div>
-        <div class="bg-gray-950/80 p-3 rounded-xl border border-gray-800">
-          <div class="text-[10px] uppercase font-bold text-gray-400">Total Redactions</div>
-          <div id="egressTotalRedactions" class="text-lg font-bold font-mono text-amber-400 mt-0.5">0</div>
-        </div>
-      </div>
-
-      <div id="egressTableContainer" class="flex-1 overflow-y-auto border border-gray-800 rounded-xl max-h-[350px]">
-        <table class="w-full text-left text-xs">
-          <thead class="bg-gray-950 text-gray-400 font-mono text-[11px] sticky top-0 border-b border-gray-800">
-            <tr>
-              <th class="p-2.5">Time</th>
-              <th class="p-2.5">Role</th>
-              <th class="p-2.5">Model</th>
-              <th class="p-2.5">Tags</th>
-              <th class="p-2.5 text-right">In / Out</th>
-              <th class="p-2.5 text-right">Redactions</th>
-            </tr>
-          </thead>
-          <tbody id="egressTableBody" class="divide-y divide-gray-800 font-mono">
-            <tr><td colspan="6" class="p-4 text-center text-gray-500">Loading audit log...</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="pt-2 flex justify-end">
-        <button onclick="closeEgressModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg text-xs font-medium transition">
-          Close
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Footer -->
-  <footer class="border-t border-gray-900 bg-gray-950 py-5 text-center text-xs text-gray-500 mt-auto">
-    <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-      <div>
-        Powered by <span class="text-gray-300 font-semibold">Nebius Token Factory</span> & <span class="text-gray-300 font-semibold">NVIDIA Nemotron</span> (Ultra-550B, Super-120B, Nano-30B)
-      </div>
-      <div>
-        Nebius x NVIDIA AI Hackathon &bull; Personal AI Track
-      </div>
-    </div>
-  </footer>
-
-  <!-- Vanilla JS Engine -->
+  <!-- Main JavaScript Engine -->
   <script>
+
     let activeTaskId = null;
     let cachedOwnerToken = null;
     let currentSection = 'tasks';
@@ -1648,63 +1709,235 @@
       }
     }
 
+    
+    // --- SUMMARY STATS & METRICS ---
+    function updateSummaryStats(tasks, activeStepsCount = null) {
+      if (!tasks || !tasks.length) return;
+      const total = tasks.length;
+      const completed = tasks.filter(t => t.status === 'complete').length;
+      const active = tasks.filter(t => t.status === 'running' || t.status === 'planning').length;
+      const attention = tasks.filter(t => t.status === 'paused' || t.status === 'drifted' || t.status === 'failed' || t.needs_attention).length;
+      const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+      const statCompEl = document.getElementById("statCompletedTasks");
+      const statTotEl = document.getElementById("statTotalTasks");
+      const statPctEl = document.getElementById("statCompletedPct");
+      const statVerEl = document.getElementById("statVerifiedSteps");
+      const statActEl = document.getElementById("statActiveTasks");
+      const statAttEl = document.getElementById("statAttentionTasks");
+
+      if (statCompEl) statCompEl.innerText = completed;
+      if (statTotEl) statTotEl.innerText = total;
+      if (statPctEl) statPctEl.innerText = `${pct}%`;
+      if (statActEl) statActEl.innerText = active > 0 ? active : "—";
+      if (statAttEl) statAttEl.innerText = attention;
+
+      if (activeStepsCount !== null && statVerEl) {
+        statVerEl.innerText = activeStepsCount;
+      }
+    }
+
+    // --- ACTIVITY / COMPLETION CHART ---
+    function renderCompletionChart(tasks) {
+      const container = document.getElementById("completionChartContainer");
+      const lastLabel = document.getElementById("lastCompletionLabel");
+      const updatesLabel = document.getElementById("updatesCountLabel");
+      if (!container) return;
+
+      if (!tasks || tasks.length === 0) {
+        container.innerHTML = `
+          <div class="py-8 text-center text-xs text-[#7E9186]">
+            No recorded tasks yet in this workspace.
+          </div>
+        `;
+        if (updatesLabel) updatesLabel.innerText = "0 recorded updates";
+        return;
+      }
+
+      const completedTasks = tasks.filter(t => t.status === 'complete');
+      const total = tasks.length;
+
+      if (updatesLabel) {
+        updatesLabel.innerText = `${completedTasks.length} completed / ${total} total tasks`;
+      }
+
+      if (completedTasks.length === 0) {
+        container.innerHTML = `
+          <div class="relative py-6">
+            <svg class="w-full h-40 overflow-visible" viewBox="0 0 600 140">
+              <line x1="40" y1="20" x2="580" y2="20" stroke="#F0EFEB" stroke-dasharray="4 4" />
+              <line x1="40" y1="60" x2="580" y2="60" stroke="#F0EFEB" stroke-dasharray="4 4" />
+              <line x1="40" y1="100" x2="580" y2="100" stroke="#F0EFEB" stroke-dasharray="4 4" />
+              <text x="30" y="24" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">8</text>
+              <text x="30" y="64" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">4</text>
+              <text x="30" y="104" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">0</text>
+              <line x1="40" y1="100" x2="580" y2="100" stroke="#E5E3DC" stroke-width="1.5" />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span class="text-xs font-semibold text-[#153426]">No completed tasks recorded yet</span>
+              <span class="text-[11px] text-[#7E9186] mt-0.5">Executions will plot here as tasks complete deterministic verification.</span>
+            </div>
+          </div>
+        `;
+        if (lastLabel) lastLabel.innerText = "No completion recorded yet";
+        return;
+      }
+
+      const sorted = [...tasks].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+      const firstTime = new Date(sorted[0].created_at);
+      const lastTime = new Date(sorted[sorted.length - 1].updated_at || sorted[sorted.length - 1].created_at);
+
+      if (lastLabel) {
+        lastLabel.innerText = `Last update ${timeAgo(lastTime.toISOString())}`;
+      }
+
+      const svgWidth = 600;
+      const svgHeight = 150;
+      const padLeft = 45;
+      const padRight = 30;
+      const padTop = 25;
+      const padBottom = 30;
+      const plotWidth = svgWidth - padLeft - padRight;
+      const plotHeight = svgHeight - padTop - padBottom;
+
+      const maxY = Math.max(8, total + 1);
+      const totalY = padTop + plotHeight - ((total / maxY) * plotHeight);
+
+      let compCount = 0;
+      const points = [];
+      sorted.forEach((t, i) => {
+        if (t.status === 'complete') compCount++;
+        const x = padLeft + (sorted.length > 1 ? (i / (sorted.length - 1)) * plotWidth : plotWidth / 2);
+        const y = padTop + plotHeight - ((compCount / maxY) * plotHeight);
+        points.push({ x, y, compCount, time: t.updated_at || t.created_at, status: t.status });
+      });
+
+      const polylinePoints = points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+      const formatTime = (d) => {
+        try {
+          return new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch(e) { return ''; }
+      };
+
+      const startTimeStr = formatTime(firstTime);
+      const endTimeStr = formatTime(lastTime);
+
+      container.innerHTML = `
+        <svg class="w-full h-44 sm:h-52 overflow-visible" viewBox="0 0 ${svgWidth} ${svgHeight}">
+          <!-- Horizontal Guide Lines -->
+          <line x1="${padLeft}" y1="${padTop}" x2="${svgWidth - padRight}" y2="${padTop}" stroke="#F0EFEB" stroke-dasharray="4 4" />
+          <line x1="${padLeft}" y1="${padTop + plotHeight/2}" x2="${svgWidth - padRight}" y2="${padTop + plotHeight/2}" stroke="#F0EFEB" stroke-dasharray="4 4" />
+          <line x1="${padLeft}" y1="${padTop + plotHeight}" x2="${svgWidth - padRight}" y2="${padTop + plotHeight}" stroke="#E5E3DC" stroke-width="1.5" />
+
+          <!-- Y Axis Labels -->
+          <text x="${padLeft - 10}" y="${padTop + 4}" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">${maxY}</text>
+          <text x="${padLeft - 10}" y="${padTop + plotHeight/2 + 4}" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">${Math.round(maxY/2)}</text>
+          <text x="${padLeft - 10}" y="${padTop + plotHeight + 4}" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">0</text>
+
+          <!-- Dashed Line for Total Tasks -->
+          <line x1="${padLeft}" y1="${totalY}" x2="${svgWidth - padRight}" y2="${totalY}" stroke="#CBD5E1" stroke-dasharray="4 4" stroke-width="1.5" />
+
+          <!-- Solid Green Line for Completed Tasks -->
+          <polyline fill="none" stroke="#153426" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polylinePoints}" />
+
+          <!-- Node Points on Completed Line -->
+          ${points.map(p => `
+            <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="4.5" fill="#153426" stroke="#FFFFFF" stroke-width="2" />
+          `).join('')}
+
+          <!-- X Axis Time Labels -->
+          <text x="${padLeft}" y="${svgHeight - 8}" text-anchor="start" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">${startTimeStr}</text>
+          <text x="${svgWidth - padRight}" y="${svgHeight - 8}" text-anchor="end" font-size="10" fill="#9AA9A1" font-family="JetBrains Mono">${endTimeStr}</text>
+        </svg>
+      `;
+    }
+
+    // --- TASKS LOADER & RENDERING ---
+    let cachedTasks = [];
     async function loadTasks() {
       try {
         const res = await sahaFetch("/tasks");
         const data = await res.json();
         const list = document.getElementById("tasksList");
         const tasks = (data.tasks || []).filter(t => !t.id.startsWith("demo-task-"));
-        document.getElementById("taskCountBadge").innerText = tasks.length;
+        cachedTasks = tasks;
+        
+        const countBadge = document.getElementById("taskCountBadge");
+        if (countBadge) countBadge.innerText = tasks.length;
+
+        // Update Summary Cards & Chart
+        updateSummaryStats(tasks);
+        renderCompletionChart(tasks);
 
         if (tasks.length === 0) {
-          list.innerHTML = `<div class="text-xs text-gray-500 py-4 text-center">No tasks in this private space.</div>`;
+          list.innerHTML = `<div class="text-xs text-[#7E9186] py-6 text-center">No tasks in this private space.</div>`;
           return;
         }
 
-        list.innerHTML = tasks.map(t => {
+        // Render tasks matching the Project phases style from reference
+        list.innerHTML = tasks.map((t, idx) => {
           const isSelected = t.id === activeTaskId;
-          const statusColors = {
-            complete: 'bg-[#72D6B3]/15 text-[#72D6B3] border-[#72D6B3]/40',
-            running: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 animate-pulse',
-            planning: 'bg-[#101715] text-[#95A7A0] border-[#273631]',
-            failed: 'bg-red-500/15 text-red-300 border-red-500/35',
-            paused: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
-          };
-          const pill = statusColors[t.status] || 'bg-[#101715] text-[#95A7A0] border-[#273631]';
+
+          // Indicator icon matching reference
+          let indicatorIcon = '';
+          if (t.status === 'complete') {
+            indicatorIcon = `
+              <div class="w-6 h-6 rounded-full bg-[#E8F4ED] text-[#2E7D52] flex items-center justify-center font-bold text-xs border border-[#C6DFD0] shrink-0">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+              </div>
+            `;
+          } else if (t.status === 'running') {
+            indicatorIcon = `
+              <div class="w-6 h-6 rounded-full bg-[#153426] text-white flex items-center justify-center font-bold text-xs shrink-0 animate-pulse">
+                ${idx + 1}
+              </div>
+            `;
+          } else if (t.status === 'paused' || t.status === 'drifted' || t.status === 'failed' || t.needs_attention) {
+            indicatorIcon = `
+              <div class="w-6 h-6 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center font-bold text-xs border border-amber-200 shrink-0">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+              </div>
+            `;
+          } else {
+            indicatorIcon = `
+              <div class="w-6 h-6 rounded-full bg-[#FAF9F5] text-[#6E8075] flex items-center justify-center font-bold text-xs border border-[#E5E3DC] shrink-0">
+                ${idx + 1}
+              </div>
+            `;
+          }
+
+          let statusDesc = 'In queue';
+          if (t.status === 'complete') statusDesc = 'Completed';
+          else if (t.status === 'paused') statusDesc = 'Partly checked · Paused';
+          else if (t.status === 'running') statusDesc = 'Executing in runtime';
+          else if (t.status === 'planning') statusDesc = 'Planning steps';
+          else if (t.status === 'failed') statusDesc = 'Execution failed';
+
+          const cardStyle = isSelected
+            ? 'border-[#153426] bg-[#FAF9F5] shadow-sm'
+            : 'border-[#E5E3DC] bg-white hover:border-[#153426]/40 hover:bg-[#FAF9F5]/50';
 
           return `
-            <div onclick="selectTask('${t.id}')" class="p-3.5 rounded-xl border transition cursor-pointer space-y-1.5 ${isSelected ? 'bg-[#1B2723] border-[#72D6B3]/60 shadow-md ring-1 ring-[#72D6B3]/30' : 'bg-[#141C19] border-[#25352F] hover:border-[#72D6B3]/40'}">
-              <div class="flex items-center justify-between gap-1">
-                <span class="text-[10px] font-mono text-[#95A7A0]">${t.id.substring(0, 8)}...</span>
-                <div class="flex items-center gap-1.5">
-                  ${t.needs_attention ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/40">Needs Attention</span>' : ''}
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${pill}">${t.status}</span>
+            <div onclick="selectTask('${t.id}')" class="p-3 rounded-xl border ${cardStyle} cursor-pointer transition flex items-start gap-3">
+              ${indicatorIcon}
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-semibold text-[#153426] leading-snug line-clamp-2">${t.goal}</div>
+                <div class="flex items-center gap-2 mt-1 text-[11px] text-[#5C7065]">
+                  <span>${statusDesc}</span>
+                  <span class="text-[#A0AEC0]">&bull;</span>
+                  <span class="font-mono text-[10px] text-[#7E9186]">${timeAgo(t.updated_at || t.created_at)}</span>
                 </div>
-              </div>
-              <div class="text-xs text-[#F2F5F2] font-medium line-clamp-2 leading-snug">${t.goal}</div>
-              <div class="flex items-center justify-between mt-1 pt-1.5 border-t border-[#23312C]">
-                <span class="text-[10px] text-[#95A7A0] font-mono">${new Date(t.created_at).toLocaleTimeString()}</span>
-                ${t.needs_attention ? `
-                  <button onclick="event.stopPropagation(); resumeSpecificTask('${t.id}')" class="px-2 py-0.5 bg-amber-500 hover:bg-amber-400 text-black rounded text-[10px] font-bold transition shadow-sm">
-                    Resume
-                  </button>
-                ` : ''}
               </div>
             </div>
           `;
         }).join('');
 
-        if (window.location.search.includes("empty=1")) {
-          activeTaskId = null;
-          document.getElementById("emptyTaskPlaceholder").classList.remove("hidden");
-          document.getElementById("taskDetailCard").classList.add("hidden");
-          return;
-        }
-
+        // If no active task selected and tasks exist, select first or URL param
         const urlParams = new URLSearchParams(window.location.search);
-        const reqTaskId = urlParams.get("task");
-        if (reqTaskId && (!activeTaskId || activeTaskId === reqTaskId)) {
-          selectTask(reqTaskId);
+        const paramTask = urlParams.get('task');
+        if (paramTask && tasks.some(t => t.id === paramTask)) {
+          if (activeTaskId !== paramTask) selectTask(paramTask);
         } else if (!activeTaskId && tasks.length > 0) {
           selectTask(tasks[0].id);
         }
@@ -1717,6 +1950,19 @@
       activeTaskId = taskId;
       document.getElementById("emptyTaskPlaceholder").classList.add("hidden");
       document.getElementById("taskDetailCard").classList.remove("hidden");
+
+      // Re-render tasks list to update selection highlight
+      if (cachedTasks && cachedTasks.length) {
+        const list = document.getElementById("tasksList");
+        list.querySelectorAll("[onclick^='selectTask']").forEach(el => {
+          if (el.getAttribute("onclick").includes(taskId)) {
+            el.className = "p-3 rounded-xl border border-[#153426] bg-[#FAF9F5] shadow-sm cursor-pointer transition flex items-start gap-3";
+          } else {
+            el.className = "p-3 rounded-xl border border-[#E5E3DC] bg-white hover:border-[#153426]/40 hover:bg-[#FAF9F5]/50 cursor-pointer transition flex items-start gap-3";
+          }
+        });
+      }
+
       await loadTaskDetail();
     }
 
@@ -1730,200 +1976,157 @@
         const steps = data.steps || [];
         const driftEvents = data.drift_events || [];
 
+        // Update verified steps count on summary card
+        const verifiedStepsCount = steps.filter(s => s.status === 'verified').length;
+        if (verifiedStepsCount > 0) {
+          const statVerEl = document.getElementById("statVerifiedSteps");
+          if (statVerEl) statVerEl.innerText = verifiedStepsCount;
+        }
+
         document.getElementById("taskIdLabel").innerText = `Task: ${task.id}`;
         document.getElementById("taskGoalLabel").innerText = task.goal;
-        
-        const statusColors = {
-          complete: 'bg-[#72D6B3] text-[#101715] font-bold shadow-sm',
-          running: 'bg-cyan-500 text-[#101715] font-bold animate-pulse',
-          planning: 'bg-[#141C19] text-[#95A7A0] border border-[#273631] font-bold',
-          failed: 'bg-red-500/20 text-red-200 border border-red-500/40 font-bold',
-          paused: 'bg-amber-500 text-[#101715] font-bold',
+
+        const statusPill = document.getElementById("taskStatusPill");
+        const statusPillStyles = {
+          complete: 'bg-[#E8F4ED] text-[#2E7D52] border-[#D3E3D8]',
+          running: 'bg-emerald-50 text-emerald-800 border-emerald-300 animate-pulse',
+          planning: 'bg-[#FAF9F5] text-[#5C7065] border-[#E5E3DC]',
+          failed: 'bg-red-50 text-red-700 border-red-200',
+          paused: 'bg-amber-50 text-amber-800 border-amber-200',
         };
-        const pillEl = document.getElementById("taskStatusPill");
-        pillEl.className = `px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${statusColors[task.status] || 'bg-gray-800 text-gray-300'}`;
-        pillEl.innerText = task.status;
+        statusPill.className = `px-2.5 py-0.5 rounded-full text-xs font-semibold uppercase tracking-wider border ${statusPillStyles[task.status] || 'bg-gray-100 text-gray-700'}`;
+        statusPill.innerText = task.status;
 
-        // Save as Routine Button (Visible on fully verified complete task)
-        const saveRoutineBtn = document.getElementById("saveAsRoutineBtn");
-        if (saveRoutineBtn) {
-          if (data.is_complete || (task.status === 'complete' && !data.has_drift)) {
-            saveRoutineBtn.classList.remove("hidden");
-          } else {
-            saveRoutineBtn.classList.add("hidden");
-          }
-        }
-
-        // Drift Banner
+        // Drift alert banner
         const driftBanner = document.getElementById("driftBanner");
-        if (data.has_drift && task.status !== 'complete') {
+        const resumeBtn = document.getElementById("resumeBtn");
+        if (data.has_drift || task.status === 'paused') {
           driftBanner.classList.remove("hidden");
-          const latestDrift = driftEvents[0] || {};
-          const explanationText = latestDrift.explanation || latestDrift.reason || "Physical reality mismatch detected on probe verification.";
-          document.getElementById("driftExplanation").innerText = `"${explanationText}"`;
-          document.getElementById("driftDetails").innerText = `Step: ${latestDrift.step_id ? latestDrift.step_id.substring(0,8) : '--'} | Tool: ${latestDrift.tool} | Detected: ${latestDrift.reason}`;
+          resumeBtn.classList.remove("hidden");
+          const reasons = steps.filter(s => s.status === 'drifted').map(s => s.drift_reason || 'File altered or missing').join('; ');
+          document.getElementById("driftExplanation").innerText = reasons || "Drift detected during deterministic reality probe.";
+          document.getElementById("driftDetails").innerText = `Task paused. Reality probe mismatch on workspace ledger.`;
         } else {
           driftBanner.classList.add("hidden");
+          resumeBtn.classList.add("hidden");
         }
 
-        // Policy Blocked Alert
-        const hasBlockedStep = steps.some(s => s.status === 'blocked');
-        const blockedAlert = document.getElementById("policyBlockedAlert");
-        if (hasBlockedStep) {
-          blockedAlert.classList.remove("hidden");
-        } else {
-          blockedAlert.classList.add("hidden");
-        }
-
-        
-        // Task Output Panel: Show actual text produced by read_file step in selected task
+        // Dedicated Task Output Panel
         const outputPanel = document.getElementById("taskOutputPanel");
-        if (outputPanel) {
-          let readSteps = steps.filter(s => 
-            s.tool === 'read_file' && 
-            s.status !== 'superseded' && 
-            s.result && 
-            typeof s.result.content === 'string'
-          );
-          if (readSteps.length === 0) {
-            readSteps = steps.filter(s => 
-              s.tool === 'read_file' && 
-              s.result && 
-              typeof s.result.content === 'string'
-            );
-          }
+        const readSteps = steps.filter(s => s.tool === 'read_file' && s.result && typeof s.result.content === 'string');
+        if (readSteps.length > 0) {
+          const latestRead = readSteps[readSteps.length - 1];
+          outputPanel.classList.remove("hidden");
+          document.getElementById("taskOutputContent").innerText = latestRead.result.content;
 
-          if (readSteps.length > 0) {
-            outputPanel.classList.remove("hidden");
-            if (readSteps.length === 1) {
-              const primary = readSteps[0];
-              const path = primary.result.path || (primary.args && primary.args.path) || 'file';
-              const text = primary.result.content || '(Empty file)';
-              const bytes = primary.result.bytes_read !== undefined ? primary.result.bytes_read : text.length;
+          const fileName = latestRead.result.path || (latestRead.args && latestRead.args.path) || 'output.txt';
+          document.getElementById("taskOutputPathBadge").innerText = fileName;
 
-              document.getElementById("taskOutputPathBadge").innerText = path;
-              document.getElementById("taskOutputContent").innerText = text;
-              document.getElementById("taskOutputStepLabel").innerText = `Output from Step ${primary.idx || primary.seq}: ${primary.intent || 'Read file'}`;
-              document.getElementById("taskOutputBytesLabel").innerText = `${bytes.toLocaleString()} bytes read`;
-            } else {
-              const combinedText = readSteps.map(s => {
-                const path = s.result.path || (s.args && s.args.path) || 'file';
-                return `=== ${path} (Step ${s.idx || s.seq}: ${s.intent || 'Read file'}) ===\n${s.result.content}`;
-              }).join('\n\n');
-              const totalBytes = readSteps.reduce((acc, s) => acc + (s.result.bytes_read !== undefined ? s.result.bytes_read : (s.result.content || '').length), 0);
-
-              document.getElementById("taskOutputPathBadge").innerText = `${readSteps.length} files`;
-              document.getElementById("taskOutputContent").innerText = combinedText;
-              document.getElementById("taskOutputStepLabel").innerText = `${readSteps.length} read_file steps executed`;
-              document.getElementById("taskOutputBytesLabel").innerText = `${totalBytes.toLocaleString()} bytes total`;
-            }
-          } else {
-            outputPanel.classList.add("hidden");
-          }
+          const totalBytes = readSteps.reduce((acc, s) => acc + (s.result.bytes_read !== undefined ? s.result.bytes_read : (s.result.content ? s.result.content.length : 0)), 0);
+          document.getElementById("taskOutputStepLabel").innerText = `${readSteps.length} read_file step${readSteps.length > 1 ? 's' : ''} executed`;
+          document.getElementById("taskOutputBytesLabel").innerText = `${totalBytes.toLocaleString()} bytes`;
+        } else {
+          outputPanel.classList.add("hidden");
         }
 
         document.getElementById("timelineStats").innerText = `${steps.length} steps recorded in append-only ledger`;
 
-        // Render Steps Timeline
+        // Render Steps Timeline matching calm, light design
         const timeline = document.getElementById("stepsTimeline");
-        timeline.innerHTML = steps.map(s => {
+        timeline.innerHTML = steps.map((s, idx) => {
           const badgeStyles = {
-            verified:   'bg-[#72D6B3]/15 text-[#72D6B3] border-[#72D6B3]/40 font-bold uppercase',
-            running:    'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 font-bold uppercase animate-pulse',
-            pending:    'bg-[#101715] text-[#95A7A0] border-[#25352F] font-bold uppercase',
-            drifted:    'bg-amber-500/20 text-amber-300 border-amber-500/50 font-bold uppercase',
-            superseded: 'bg-[#101715] text-[#657871] border-[#202D28] opacity-60 line-through-title font-bold uppercase',
-            blocked:    'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold uppercase',
-            failed:     'bg-red-500/15 text-red-300 border-red-500/35 font-bold uppercase',
+            verified:   'bg-[#E8F4ED] text-[#2E7D52] border-[#D3E3D8]',
+            running:    'bg-emerald-50 text-emerald-800 border-emerald-300 animate-pulse',
+            pending:    'bg-[#FAF9F5] text-[#5C7065] border-[#E5E3DC]',
+            drifted:    'bg-amber-50 text-amber-800 border-amber-200',
+            superseded: 'bg-gray-100 text-gray-500 border-gray-200 line-through-title',
+            blocked:    'bg-amber-50 text-amber-800 border-amber-200',
+            failed:     'bg-red-50 text-red-700 border-red-200',
           };
-          const badgeStyle = badgeStyles[s.status] || 'bg-[#101715] text-[#95A7A0] border-[#25352F] font-bold uppercase';
-
+          const badgeStyle = badgeStyles[s.status] || 'bg-gray-100 text-gray-700 border-gray-200';
           const modelHandled = s.result && s.result.model_used ? s.result.model_used : (s.status === 'verified' ? 'System / Verifier' : 'PLANNER');
 
-          // Check for auto-healed drift event on this step
           const healedDrift = driftEvents.find(d => d.step_id === s.id && d.auto_healed);
           let autoHealedBadge = '';
           if (healedDrift) {
-            const healedDate = new Date(healedDrift.healed_at || healedDrift.detected_at);
-            const timeStr = healedDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             autoHealedBadge = `
-              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#72D6B3]/10 border border-[#72D6B3]/35 text-[#72D6B3] text-xs font-medium">
-                <svg class="w-3.5 h-3.5 text-[#72D6B3]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
-                <span>Auto-healed at ${timeStr}</span>
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E8F4ED] border border-[#D3E3D8] text-[#2E7D52] text-[11px] font-medium">
+                <svg class="w-3.5 h-3.5 text-[#2E7D52]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/></svg>
+                <span>Auto-healed</span>
               </div>
             `;
           }
 
           return `
-            <div class="p-4 rounded-xl border bg-[#141C19] border-[#25352F] space-y-3 hover:border-[#2F423A] transition">
+            <div class="p-4 rounded-xl border bg-[#FAF9F5] border-[#E5E3DC] space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <span class="text-xs font-mono text-[#95A7A0]">Step ${s.idx || s.seq}</span>
-                  <span class="text-xs font-bold text-[#F2F5F2]">${s.intent}</span>
+                  <span class="text-xs font-mono text-[#5C7065]">Step ${s.idx || s.seq || (idx + 1)}</span>
+                  <span class="text-xs font-bold text-[#153426]">${s.intent}</span>
                 </div>
                 <div class="flex items-center gap-2">
                   ${autoHealedBadge}
-                  <span class="px-2.5 py-0.5 rounded text-[10px] tracking-wider border ${badgeStyle}">
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wider uppercase border ${badgeStyle}">
                     ${s.status}
                   </span>
                 </div>
               </div>
 
-              <!-- Tool & Command/Payload context -->
-              <div class="bg-[#0E1513] rounded-lg p-3 border border-[#202E28] space-y-1.5 text-xs font-mono">
-                <div class="flex items-center justify-between text-[#95A7A0]">
-                  <span>Tool: <strong class="text-[#72D6B3] font-semibold">${s.tool}</strong></span>
-                  <span class="text-[10px] text-[#95A7A0] truncate max-w-[200px]" title="${modelHandled}">Model: ${modelHandled.split('/').pop()}</span>
+              <!-- Tool Context -->
+              <div class="bg-white rounded-lg p-3 border border-[#E5E3DC] space-y-1.5 text-xs font-mono">
+                <div class="flex items-center justify-between text-[#5C7065]">
+                  <span>Tool: <strong class="text-[#153426] font-semibold">${s.tool}</strong></span>
+                  <span class="text-[10px] text-[#7E9186] truncate max-w-[200px]" title="${modelHandled}">Model: ${modelHandled.split('/').pop()}</span>
                 </div>
                 ${s.args && Object.keys(s.args).length > 0 ? `
-                  <div class="text-[#E2E8E4] break-all text-[11px] bg-[#141C19] p-2.5 rounded border border-[#202E28]">
+                  <div class="text-[#153426] break-all text-[11px] bg-[#FAF9F5] p-2.5 rounded border border-[#E5E3DC]">
                     ${JSON.stringify(s.args)}
                   </div>
                 ` : ''}
               </div>
 
-              <!-- Verification Probes & Outcomes -->
-              
+              <!-- Inline File Content if read_file -->
               ${s.tool === 'read_file' && s.result && typeof s.result.content === 'string' ? `
-                <div class="space-y-1.5 text-xs bg-[#0E1513] border border-[#202E28] rounded-lg p-3">
-                  <div class="flex items-center justify-between text-[#95A7A0] font-mono text-[11px]">
-                    <span class="text-[#72D6B3] font-semibold flex items-center gap-1.5">
-                      <svg class="w-3.5 h-3.5 text-[#72D6B3]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                <div class="space-y-1.5 text-xs bg-white border border-[#E5E3DC] rounded-lg p-3">
+                  <div class="flex items-center justify-between text-[#5C7065] font-mono text-[11px]">
+                    <span class="text-[#153426] font-semibold flex items-center gap-1.5">
+                      <svg class="w-3.5 h-3.5 text-[#2E7D52]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                       Read Content (${s.result.path || (s.args && s.args.path) || 'file'})
                     </span>
                     <span>${(s.result.bytes_read !== undefined ? s.result.bytes_read : s.result.content.length).toLocaleString()} bytes</span>
                   </div>
-                  <pre class="text-[#F2F5F2] font-mono text-[11px] bg-[#0A110F] p-3 rounded-lg border border-[#22332D] whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">${s.result.content}</pre>
+                  <pre class="text-[#153426] font-mono text-[11px] bg-[#FAF9F5] p-3 rounded-lg border border-[#E5E3DC] whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">${s.result.content}</pre>
                 </div>
               ` : ''}
 
+              <!-- Verification Outcome -->
               ${s.status === 'verified' ? `
-                <div class="flex items-center gap-1.5 text-xs text-[#72D6B3] font-medium bg-[#72D6B3]/10 border border-[#72D6B3]/30 rounded-lg p-2.5">
-                  <svg class="w-4 h-4 text-[#72D6B3]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+                <div class="flex items-center gap-2 text-xs text-[#2E7D52] font-medium bg-[#E8F4ED] border border-[#D3E3D8] rounded-lg p-2.5">
+                  <svg class="w-4 h-4 text-[#2E7D52] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                   <span>Verified by physical reality probe${s.probe && s.probe.probe_type ? ' (' + s.probe.probe_type + ')' : ''}</span>
                 </div>
               ` : ''}
 
               ${s.status === 'drifted' ? `
-                <div class="space-y-1.5 text-xs bg-amber-950/20 border border-amber-500/40 rounded-lg p-2.5">
-                  <div class="flex items-center gap-1.5 text-amber-300 font-bold">
-                    <svg class="w-4 h-4 text-amber-400 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                <div class="space-y-1.5 text-xs bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                  <div class="flex items-center gap-1.5 text-amber-800 font-bold">
+                    <svg class="w-4 h-4 text-amber-600 animate-pulse shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                     <span>Probe Failed: ${s.drift_reason || 'Artifact missing or altered'}</span>
                   </div>
-                  ${s.resolved_by ? `<div class="text-[11px] text-[#95A7A0]">Reconciled and replaced by step: <code class="text-[#72D6B3]">${s.resolved_by.substring(0,8)}</code></div>` : ''}
+                  ${s.resolved_by ? `<div class="text-[11px] text-[#5C7065]">Reconciled and replaced by step: <code class="text-[#2E7D52] font-mono">${s.resolved_by.substring(0,8)}</code></div>` : ''}
                 </div>
               ` : ''}
 
               ${s.status === 'blocked' ? `
-                <div class="flex items-center justify-between text-xs bg-amber-950/20 border border-amber-500/40 rounded-lg p-2.5 text-amber-300">
+                <div class="flex items-center justify-between text-xs bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-amber-800">
                   <span>Blocked: ${s.block_reason || 'Requires manual approval'}</span>
-                  <button onclick="openApprovalsModal()" class="px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-black rounded text-[10px] font-bold shadow-sm">Review</button>
+                  <button onclick="openApprovalsModal()" class="px-2.5 py-1 bg-[#153426] hover:bg-[#1E4734] text-white rounded text-[10px] font-bold shadow-sm">Review</button>
                 </div>
               ` : ''}
 
               ${s.status === 'superseded' ? `
-                <div class="text-[11px] text-[#657871] italic bg-[#0E1513] rounded p-2 border border-[#202D28]">
-                  Superseded in append-only ledger by reconciliation step: <span class="font-mono text-[#95A7A0]">${s.superseded_by ? s.superseded_by.substring(0,8) : '--'}</span>
+                <div class="text-[11px] text-[#7E9186] italic bg-white rounded p-2 border border-[#E5E3DC]">
+                  Superseded in append-only ledger by reconciliation step: <span class="font-mono text-[#5C7065]">${s.superseded_by ? s.superseded_by.substring(0,8) : '--'}</span>
                 </div>
               ` : ''}
             </div>
@@ -1933,8 +2136,7 @@
         console.error("Failed to load task detail:", err);
       }
     }
-
-    async function createTask() {
+async function createTask() {
       const input = document.getElementById("goalInput");
       const goal = input.value.trim();
       if (!goal) return;
@@ -2295,6 +2497,7 @@
         }
       }, 5000);
     });
+  
   </script>
 </body>
 </html>
