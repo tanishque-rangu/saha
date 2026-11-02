@@ -92,7 +92,7 @@ Each role can be independently configured using standard environment variables:
 Requests to third-party providers are redacted first, but those providers receive the redacted prompts and apply their own data policies. All privacy statements and safety guarantees enforced by Saha apply identically to every configured provider:
 1. **Redaction Pass:** All messages undergo deterministic PII, token, and credential redaction prior to egress dispatch.
 2. **Tag Whitelist & Rate Limits:** Context tags are filtered against the strict identifier-only whitelist; daily and per-owner rate caps are enforced.
-3. **No Content Stored:** Prompts and responses are not stored by Saha; error messages from providers are truncated and sanitized before being stored.
+3. **No Content Stored:** Saha does not store prompts or responses; provider error messages are truncated and sanitized before being stored.
 4. **Provider-Tagged Egress Ledger:** The provider name is recorded in `llm_calls` and visible in `GET /egress` telemetry for complete auditability.
 5. **Public-Mode Hardening:** In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
 

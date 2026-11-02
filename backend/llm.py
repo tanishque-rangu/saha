@@ -150,15 +150,16 @@ def get_provider_capabilities(provider_name: str) -> ProviderCapabilities:
 def sanitize_error_string(error_str: Optional[str], max_len: int = 200) -> Optional[str]:
     """Truncate error strings to at most max_len characters and sanitize message content.
 
-    Guarantees that prompts and responses are not stored by Saha; error messages from providers
-    are truncated and sanitized before being stored. Never stores anything looking like message content.
+    Saha does not store prompts or responses; provider error messages are truncated
+    and sanitized before being stored. Never stores anything looking like message content.
     """
     if not error_str:
         return None
     raw = str(error_str)
     # Strip potential message content/prompts reflected in error messages
-    cleaned = re.sub(r"['\"]?(?:content|prompt|message)['\"]?\s*[:=]\s*['\"][^'\"]*['\"]", "content: '[REDACTED]'", raw, flags=re.DOTALL)
-    cleaned = re.sub(r"messages\s*[:=]\s*\[.*?\]", "messages: [[REDACTED]]", cleaned, flags=re.DOTALL)
+    cleaned = re.sub(r"['\"]?(?:content|prompt|message|text)['\"]?\s*[:=]\s*['\"][^'\"]*['\"]", "content: '[REDACTED]'", raw, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"messages\s*[:=]\s*\[.*?\]", "messages: [[REDACTED]]", cleaned, flags=re.DOTALL | re.IGNORECASE)
+    cleaned = re.sub(r"\{[^{}]*(?:role|content|prompt)[^{}]*\}", "{[REDACTED]}", cleaned, flags=re.DOTALL | re.IGNORECASE)
     cleaned = re.sub(r"sk-[a-zA-Z0-9_\-]{8,}", "[KEY_REDACTED]", cleaned)
     cleaned = " ".join(cleaned.split())
     if len(cleaned) > max_len:
