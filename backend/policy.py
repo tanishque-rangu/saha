@@ -10,6 +10,7 @@ Enforces per-owner security boundaries in pure deterministic code (never LLM):
 Any violation halts step execution, transitions step to `blocked`, and logs an approval request.
 """
 
+import hashlib
 import json
 import os
 import urllib.parse
@@ -28,11 +29,35 @@ def is_public_mode() -> bool:
     return os.getenv("SAHA_PUBLIC_MODE", "false").lower() in ("true", "1", "yes")
 
 
+def is_personal_mode() -> bool:
+    return os.getenv("SAHA_MODE", "").strip().lower() == "personal"
+
+
+def is_shell_enabled() -> bool:
+    return os.getenv("SAHA_ENABLE_SHELL", "false").lower() in ("true", "1", "yes")
+
+
+def compute_args_hash(args: Dict[str, Any]) -> str:
+    """Deterministic SHA-256 hash of canonical sorted JSON args."""
+    canonical = json.dumps(args or {}, sort_keys=True, separators=(',', ':'))
+    return hashlib.sha256(canonical.encode('utf-8')).hexdigest()
+
+
 class Policy(BaseModel):
     allowed_tools: List[str] = Field(
-        default_factory=lambda: ["write_file", "read_file", "http_get", "list_files"]
-        if is_public_mode()
-        else ["write_file", "read_file", "run_shell", "http_get", "http_request", "list_files"],
+        default_factory=lambda: (
+            ["write_file", "read_file", "http_get", "list_files"]
+            if is_public_mode()
+            else (
+                ["write_file", "read_file", "run_shell", "http_get", "list_files"]
+                if is_personal_mode() and is_shell_enabled()
+                else (
+                    ["write_file", "read_file", "http_get", "list_files"]
+                    if is_personal_mode()
+                    else ["write_file", "read_file", "run_shell", "http_get", "http_request", "list_files"]
+                )
+            )
+        ),
         description="List of permitted tool names for execution.",
     )
     allowed_domains: List[str] = Field(
@@ -70,6 +95,18 @@ def get_default_policy() -> Policy:
             allowed_paths=["*"],
             auto_heal=True,
             max_steps=8,
+            trusted_idempotency_domains=[],
+        )
+    if is_personal_mode():
+        tools = ["write_file", "read_file", "http_get", "list_files"]
+        if is_shell_enabled():
+            tools.append("run_shell")
+        return Policy(
+            allowed_tools=tools,
+            allowed_domains=["example.com", "wikipedia.org", "httpbin.org"],
+            allowed_paths=["*"],
+            auto_heal=True,
+            max_steps=10,
             trusted_idempotency_domains=[],
         )
     return Policy(
@@ -137,15 +174,45 @@ def evaluate_step_policy(
     args: Dict[str, Any],
     policy: Policy,
     current_step_index: int = 1,
+    task_id: Optional[str] = None,
+    owner_id: Optional[str] = None,
+    db_path: Optional[str] = None,
 ) -> Tuple[bool, Optional[str]]:
     """Evaluate a step candidate against policy.
     
     Returns (True, None) if allowed, or (False, reason) if blocked.
     Deterministic code enforcement only.
     """
-    # 0. Public mode hard limit: only PUBLIC_ALLOWED_TOOLS reachable
+    # 0a. Public mode hard limit: only PUBLIC_ALLOWED_TOOLS reachable
     if is_public_mode() and tool not in PUBLIC_ALLOWED_TOOLS:
         return False, f"Tool '{tool}' is strictly forbidden in public mode. Allowed tools: {sorted(PUBLIC_ALLOWED_TOOLS)}."
+
+    # 0b. Taint check (C4): in personal mode, if task was tainted by external content, EVERY write tool requires approval
+    if is_personal_mode() and task_id:
+        from backend.db import is_task_tainted
+        if is_task_tainted(task_id, db_path=db_path):
+            is_write_tool = (
+                tool in ("write_file", "run_shell", "http_post", "http_mutation")
+                or (tool.startswith("connector:") and any(w in tool for w in ("create", "append", "delete", "write")))
+            )
+            if is_write_tool:
+                return False, "Action follows untrusted external content: approval required for tainted task."
+
+    # 0c. Connector Tool Policy Check
+    if tool.startswith("connector:"):
+        from backend.connectors.registry import GLOBAL_REGISTRY
+        from backend.db import is_task_tainted
+        parts = tool.split(":", 2)
+        connector_id = parts[1]
+        tool_name = parts[2] if len(parts) > 2 else args.get("tool_name", "")
+        tainted = bool(task_id and is_task_tainted(task_id, db_path=db_path))
+        return GLOBAL_REGISTRY.check_policy(
+            connector_id=connector_id,
+            tool_name=tool_name,
+            args=args,
+            owner_id=owner_id or "default",
+            is_tainted=tainted,
+        )
 
     # 1. Tool permission check
     if tool not in policy.allowed_tools:
@@ -195,20 +262,25 @@ def create_approval(
     tool: str,
     args: Dict[str, Any],
     reason: str,
+    args_hash: Optional[str] = None,
+    preview: Optional[str] = None,
+    tainted: bool = False,
     db_path: Optional[str] = None,
 ) -> str:
-    """Create a pending approval row in SQLite."""
+    """Create a pending approval row in SQLite with preview, args_hash and taint flag."""
     init_db(db_path)
     approval_id = str(uuid.uuid4())
     now = utc_now_iso()
     args_json = json.dumps(args)
+    effective_hash = args_hash or compute_args_hash(args)
+    effective_preview = preview or f"Execute tool '{tool}' with parameters: {list(args.keys())}"
     with get_db(db_path) as conn:
         conn.execute(
             """
-            INSERT INTO approvals (id, owner_id, task_id, step_id, tool, args_json, reason, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)
+            INSERT INTO approvals (id, owner_id, task_id, step_id, tool, args_json, reason, status, created_at, args_hash, preview, tainted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
             """,
-            (approval_id, owner_id, task_id, step_id, tool, args_json, reason, now),
+            (approval_id, owner_id, task_id, step_id, tool, args_json, reason, now, effective_hash, effective_preview, 1 if tainted else 0),
         )
     return approval_id
 
@@ -236,6 +308,9 @@ def get_owner_approvals(owner_id: str, status: Optional[str] = None, db_path: Op
                 "status": r["status"],
                 "created_at": r["created_at"],
                 "resolved_at": r["resolved_at"],
+                "args_hash": r["args_hash"] if "args_hash" in r.keys() else None,
+                "preview": r["preview"] if "preview" in r.keys() else None,
+                "tainted": bool(r["tainted"]) if "tainted" in r.keys() and r["tainted"] else False,
             }
             for r in rows
         ]
@@ -263,6 +338,15 @@ def approve_request(
         if is_public_mode() and tool not in PUBLIC_ALLOWED_TOOLS:
             raise ValueError(f"Cannot approve tool '{tool}': strictly forbidden in public mode.")
         args = json.loads(row["args_json"]) if row["args_json"] else {}
+
+        # Re-hash check before execution (C5): args must match approved args_hash
+        stored_hash = row["args_hash"] if "args_hash" in row.keys() else None
+        if stored_hash:
+            current_hash = compute_args_hash(args)
+            if current_hash != stored_hash:
+                raise ValueError(
+                    f"Approval rejected: args hash mismatch. Expected {stored_hash}, got {current_hash}."
+                )
 
         # 1. Update approval status
         conn.execute(

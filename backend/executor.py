@@ -75,9 +75,46 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
         args=args,
         policy=policy,
         current_step_index=step.idx,
+        task_id=task_id,
+        owner_id=owner_id,
+        db_path=db_path,
     )
+    approval_id_used = None
+    if not allowed:
+        # Check if an explicit owner approval already exists for this step (C5)
+        from backend.policy import compute_args_hash
+        with get_db(db_path) as conn:
+            app_row = conn.execute(
+                "SELECT id, args_hash FROM approvals WHERE step_id = ? AND owner_id = ? AND status = 'approved' ORDER BY resolved_at DESC LIMIT 1",
+                (step.id, owner_id),
+            ).fetchone()
+
+        if app_row:
+            current_hash = compute_args_hash(args)
+            if not app_row["args_hash"] or app_row["args_hash"] == current_hash:
+                allowed = True
+                approval_id_used = app_row["id"]
+
     if not allowed:
         reason_msg = block_reason or "Blocked by owner policy"
+        from backend.db import is_task_tainted
+        from backend.policy import compute_args_hash
+        is_tainted = is_task_tainted(task_id, db_path=db_path)
+        preview_str = None
+        if step.tool.startswith("connector:"):
+            try:
+                from backend.connectors.registry import GLOBAL_REGISTRY
+                parts = step.tool.split(":", 2)
+                cid = parts[1]
+                tname = parts[2] if len(parts) > 2 else args.get("tool_name", "")
+                ctool = GLOBAL_REGISTRY.get_tool(cid, tname)
+                if ctool:
+                    preview_str = ctool.preview(ctool.args_schema(**args))
+            except Exception:
+                pass
+        if not preview_str:
+            preview_str = f"Execute tool '{step.tool}' with arguments {list(args.keys())}"
+
         create_approval(
             owner_id=owner_id,
             task_id=task_id,
@@ -85,6 +122,9 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
             tool=step.tool,
             args=args,
             reason=reason_msg,
+            args_hash=compute_args_hash(args),
+            preview=preview_str,
+            tainted=is_tainted,
             db_path=db_path,
         )
         return Ledger.mark_step_blocked(step.id, reason=reason_msg, db_path=db_path)
@@ -92,6 +132,7 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
     # RULE 1: Log running BEFORE executing
     step = Ledger.mark_step_running(step_id, db_path=db_path)
 
+    connector_probe = None
     # Execute tool with WORKER model integration
     try:
         if step.tool == "write_file":
@@ -287,6 +328,30 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
                 "count": len(files),
             }
 
+        elif step.tool.startswith("connector:"):
+            from backend.connectors.registry import GLOBAL_REGISTRY
+            from backend.secrets_store import get_connector_credentials
+            parts = step.tool.split(":", 2)
+            cid = parts[1]
+            tname = parts[2] if len(parts) > 2 else args.get("tool_name", "")
+            ctool = GLOBAL_REGISTRY.get_tool(cid, tname)
+            if not ctool:
+                raise ValueError(f"Connector tool '{step.tool}' is not registered.")
+
+            # Credentials decrypted ONLY inside tool executor
+            creds = get_connector_credentials(owner_id, cid, db_path=db_path) or {}
+            creds["owner_id"] = owner_id
+            typed_args = ctool.args_schema(**args)
+            result = ctool.execute(typed_args, creds)
+            probe_passed, probe_msg = ctool.probe(typed_args, result)
+            connector_probe = {
+                "passed": probe_passed,
+                "message": probe_msg,
+                "connector": cid,
+                "tool": tname,
+                "level": ctool.level,
+            }
+
         else:
             raise ValueError(f"Unsupported tool '{step.tool}'")
 
@@ -297,23 +362,53 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
             db_path=db_path,
         )
 
-    # Mark step done with raw execution result
-    step = Ledger.mark_step_done(step_id, result=result, db_path=db_path)
+
+    # Untrusted content rule (C4): external reads mark the task tainted
+    if step.tool in ("http_get", "http_request") or (step.tool.startswith("connector:") and not step.tool.startswith("connector:notes")):
+        from backend.db import mark_task_tainted
+        mark_task_tainted(task_id, db_path=db_path)
+
+    # Redact sensitive token-shaped strings before writing to ledger (C3)
+    from backend.redaction import redact_tool_result
+    safe_result = redact_tool_result(result)
+    step = Ledger.mark_step_done(step_id, result=safe_result, db_path=db_path)
 
     # Run deterministic reality probe (independent of executor claims)
-    probe_result = verify_step(
-        tool=step.tool,
-        args=args,
-        result=result,
-        probe_spec=probe_spec,
-        task_id=task_id,
+    if connector_probe is not None:
+        probe_result = connector_probe
+    else:
+        probe_result = verify_step(
+            tool=step.tool,
+            args=args,
+            result=result,
+            probe_spec=probe_spec,
+            task_id=task_id,
+        )
+
+    # Audit logging for connector and critical operations (C6)
+    from backend.db import log_audit_event, is_task_tainted
+    from backend.policy import compute_args_hash
+    cid = connector_probe["connector"] if connector_probe else "core"
+    tname = connector_probe["tool"] if connector_probe else step.tool
+    lvl = connector_probe.get("level", "write_approve") if connector_probe else ("write_auto" if step.tool == "write_file" else "read")
+    log_audit_event(
+        owner_id=owner_id,
+        connector=cid,
+        tool=tname,
+        level=lvl,
+        args_hash=compute_args_hash(args),
+        approval_id=approval_id_used,
+        probe_result=probe_result.get("message", "passed") if probe_result.get("passed") else f"failed: {probe_result.get('error', probe_result.get('message', 'unknown'))}",
+        tainted=is_task_tainted(task_id, db_path=db_path),
+        status="verified" if probe_result.get("passed") else "failed",
+        db_path=db_path,
     )
 
     # Mark verified only if probe passes
     if probe_result.get("passed"):
         step = Ledger.mark_step_verified(step_id, probe=probe_result, db_path=db_path)
     else:
-        err_msg = probe_result.get("error", "Verification probe failed")
+        err_msg = probe_result.get("error") or probe_result.get("message", "Verification probe failed")
         step = Ledger.mark_step_failed(
             step_id=step_id,
             error=err_msg,

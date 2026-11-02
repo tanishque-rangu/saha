@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import sqlite3
+import time
 import tempfile
 import uuid
 from contextlib import contextmanager
@@ -224,6 +225,32 @@ def get_db(db_path: Optional[str] = None) -> Generator[sqlite3.Connection, None,
     conn = get_db_connection(db_path)
     try:
         yield conn
+        
+        # Personal mode migrations
+        curr_tasks = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+        if "tainted" not in curr_tasks:
+            try:
+                conn.execute("ALTER TABLE tasks ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;")
+            except sqlite3.OperationalError:
+                pass
+
+        curr_approvals = {row["name"] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+        if "args_hash" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN args_hash TEXT;")
+            except sqlite3.OperationalError:
+                pass
+        if "preview" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN preview TEXT;")
+            except sqlite3.OperationalError:
+                pass
+        if "tainted" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;")
+            except sqlite3.OperationalError:
+                pass
+
         conn.commit()
     except Exception:
         conn.rollback()
@@ -351,6 +378,34 @@ CREATE TABLE IF NOT EXISTS skills (
     next_run_at TEXT,
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
     needs_attention INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS connector_credentials (
+    owner_id TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    encrypted_data BLOB NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (owner_id, connector_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    owner_id TEXT NOT NULL,
+    connector TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    level TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    approval_id TEXT,
+    probe_result TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS system_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    created_at REAL NOT NULL
 );
 """
 
@@ -733,3 +788,96 @@ def get_task_owner_id(task_id: str, db_path: Optional[str] = None) -> Optional[s
     except Exception:
         pass
     return None
+
+def mark_task_tainted(task_id: str, db_path: Optional[str] = None) -> None:
+    """Mark a task as tainted by untrusted external content."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        conn.execute("UPDATE tasks SET tainted = 1 WHERE id = ?", (task_id,))
+
+
+def is_task_tainted(task_id: str, db_path: Optional[str] = None) -> bool:
+    """Return True if task has been tainted by external content."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        row = conn.execute("SELECT tainted FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        return bool(row["tainted"]) if row and "tainted" in row.keys() else False
+
+
+def log_audit_event(
+    owner_id: str,
+    connector: str,
+    tool: str,
+    level: str,
+    args_hash: str,
+    approval_id: Optional[str],
+    probe_result: str,
+    tainted: bool,
+    status: str,
+    db_path: Optional[str] = None,
+) -> int:
+    """Append an audit event to the append-only audit_events ledger."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO audit_events (
+                created_at, owner_id, connector, tool, level, args_hash, approval_id, probe_result, tainted, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                time.time(),
+                owner_id,
+                connector,
+                tool,
+                level,
+                args_hash,
+                approval_id,
+                probe_result,
+                1 if tainted else 0,
+                status,
+            ),
+        )
+        return cur.lastrowid
+
+
+def get_audit_events(
+    owner_id: str,
+    limit: int = 100,
+    db_path: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Return owner-scoped audit events newest first, max 100, without content or secrets."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, created_at, owner_id, connector, tool, level, args_hash, approval_id, probe_result, tainted, status
+            FROM audit_events
+            WHERE owner_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (owner_id, min(max(1, limit), 100)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def get_or_set_personal_owner(owner_id: str, db_path: Optional[str] = None) -> Tuple[bool, Optional[str]]:
+    """In personal mode, lock to the single owner.
+
+    Returns (is_allowed, existing_or_locked_owner_id).
+    """
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        row = conn.execute("SELECT value FROM system_settings WHERE key = 'personal_owner_id'").fetchone()
+        if not row:
+            conn.execute(
+                "INSERT OR REPLACE INTO system_settings (key, value, created_at) VALUES ('personal_owner_id', ?, ?)",
+                (owner_id, time.time()),
+            )
+            return True, owner_id
+        existing = row["value"]
+        if existing == owner_id:
+            return True, owner_id
+        return False, existing
+

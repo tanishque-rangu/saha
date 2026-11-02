@@ -92,6 +92,13 @@ async def lifespan(app: FastAPI):
         STARTUP_RECOVERY_STATUS["error"] = f"Storage initialization failed: {err}"
         raise
 
+    # Personal mode validation (C3): refuse to start without SAHA_SECRET_KEY
+    if is_personal_mode():
+        if not os.getenv("SAHA_SECRET_KEY") or not os.getenv("SAHA_SECRET_KEY").strip():
+            err_msg = "SAHA_SECRET_KEY environment variable is required in personal mode to initialize the encrypted secrets store."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+
     # Execute stale running task recovery exactly once
     try:
         recovered = Ledger.recover_stale_running_tasks()
@@ -384,6 +391,10 @@ RATE_LIMIT_MAX_PER_HOUR = 10
 RATE_LIMIT_WINDOW_SECONDS = 3600
 
 
+def is_personal_mode() -> bool:
+    return os.getenv("SAHA_MODE", "").strip().lower() == "personal"
+
+
 def is_demo_mode() -> bool:
     return os.getenv("SAHA_DEMO_MODE", "true").lower() in ("true", "1", "yes")
 
@@ -391,6 +402,28 @@ def is_demo_mode() -> bool:
 def get_owner_info(request: Request) -> Tuple[str, str]:
     """Extract owner token and hashed owner_id from request header X-Saha-Owner."""
     raw_token = request.headers.get("X-Saha-Owner", "").strip()
+
+    if is_personal_mode():
+        if not raw_token or len(raw_token) < 40:
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: Valid X-Saha-Owner header (minimum 40 characters) required in personal mode.",
+            )
+        owner_id, status = resolve_owner_id(raw_token)
+        if status == "revoked":
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: Owner token has been revoked.",
+            )
+        from backend.db import get_or_set_personal_owner
+        allowed, locked_owner_id = get_or_set_personal_owner(owner_id)
+        if not allowed:
+            raise HTTPException(
+                status_code=403,
+                detail="Forbidden: Personal mode is locked to a single owner.",
+            )
+        return raw_token, owner_id
+
     if is_public_mode():
         if not raw_token or len(raw_token) < 32:
             raise HTTPException(
@@ -1042,3 +1075,51 @@ def serve_index() -> FileResponse:
 assets_dir = WEB_DIR / "assets"
 assets_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+# =====================================================================
+# Connector & Personal Audit Endpoints (C2, C3, C6)
+# =====================================================================
+
+@app.get("/connectors")
+def list_connectors_endpoint(request: Request) -> Dict[str, Any]:
+    """List all registered connectors, their status, scopes, and tools."""
+    _, owner_id = get_owner_info(request)
+    from backend.connectors.registry import GLOBAL_REGISTRY
+    return {"connectors": GLOBAL_REGISTRY.list_connectors(owner_id=owner_id)}
+
+
+@app.post("/connectors/{connector_id}/credentials")
+def store_credentials_endpoint(connector_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Store encrypted credentials for a connector. Never returns secrets."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import store_connector_credentials
+    store_connector_credentials(owner_id=owner_id, connector_id=connector_id, credentials=payload)
+    return {"status": "stored", "connector_id": connector_id, "configured": True}
+
+
+@app.post("/connectors/{connector_id}/rotate")
+def rotate_credentials_endpoint(connector_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Rotate credentials for a connector. Never returns secrets."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import rotate_connector_credentials
+    rotate_connector_credentials(owner_id=owner_id, connector_id=connector_id, new_credentials=payload)
+    return {"status": "rotated", "connector_id": connector_id, "configured": True}
+
+
+@app.delete("/connectors/{connector_id}/credentials")
+def revoke_credentials_endpoint(connector_id: str, request: Request) -> Dict[str, Any]:
+    """Permanently revoke/delete credentials for a connector."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import revoke_connector_credentials
+    revoked = revoke_connector_credentials(owner_id=owner_id, connector_id=connector_id)
+    return {"status": "revoked" if revoked else "not_found", "connector_id": connector_id, "configured": False}
+
+
+@app.get("/audit")
+def get_audit_endpoint(request: Request, limit: int = 100) -> Dict[str, Any]:
+    """Return append-only owner-scoped audit log newest first, max 100 entries. Zero secrets/content."""
+    _, owner_id = get_owner_info(request)
+    from backend.db import get_audit_events
+    events = get_audit_events(owner_id=owner_id, limit=limit)
+    return {"audit_events": events, "owner_id": owner_id, "count": len(events)}
+
