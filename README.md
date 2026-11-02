@@ -1,6 +1,6 @@
 # Saha (सह) — Persistent, Drift-Resilient Personal AI
 
-[![Saha CI](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml)
+[![Saha CI](https://github.com/tanishque-rangu/saha/actions/workflows/ci.yml/badge.svg)](https://github.com/tanishque-rangu/saha/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Nebius Token Factory](https://img.shields.io/badge/Nebius-Token%20Factory-purple.svg)](https://tokenfactory.nebius.com/)
@@ -62,6 +62,12 @@ All model inference routes strictly through `backend/llm.py` via the OpenAI Pyth
 | **FAST** | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` | Synthesizes a factual, 1-sentence drift explanation from structured probe failure data without guessing causes. Runs non-blocking in background. | **5,817 ms** | 827 prompt / 2,004 completion |
 
 *\*Empirical averages recorded directly from real API calls in `llm_calls` SQLite telemetry table during development.*
+
+**Where Nebius Token Factory helped:**
+- **Drop-in API:** the stock OpenAI Python SDK works with only a different base URL.
+- **Three Nemotron models, three jobs:** Ultra plans and replans, Super executes steps and writes content, Nano writes short drift explanations. Average latency in our telemetry: Ultra 2,530.7 ms (22 calls), Super 2,315.4 ms (43 calls), Nano 3,410.9 ms (38 calls).
+- **Reasoning control:** `reasoning_effort="none"` was accepted by Ultra and Super; Nano put text in its reasoning field, so the client guards that call.
+- **No GPU management:** inference is hosted, so Saha runs as a small CPU container.
 
 ---
 
@@ -140,7 +146,7 @@ You can test Saha's drift resilience in 4 simple steps:
 
 1. **Create a Task**: In the Web UI, click the example chip: *"Hyderabad facts summary & reachability check"*, then click **Plan & Create**.
 2. **Execute Task**: Click **Run Task**. Saha invokes the `WORKER` model to create `facts1.txt`, `facts2.txt`, combine them into `summary.txt`, and check external HTTP reachability. All steps turn `[VERIFIED]`.
-3. **Simulate Reality Drift ("Sabotage")**: Click **Simulate Drift**. The server deletes `facts1.txt` directly from the task workspace on disk without touching the database ledger.
+3. **Simulate Reality Drift ("Sabotage")**: Click **Test Drift**. The server deletes `facts1.txt` directly from the task workspace on disk without touching the database ledger.
 4. **Resume & Reconcile**: Click **Resume & Reconcile**:
    - Saha re-probes physical reality: `facts1.txt` probe fails.
    - Step 1 is marked `[DRIFTED]` (preserved in ledger).

@@ -1,0 +1,51 @@
+"""Test configuration and global session-level fixtures."""
+
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from backend.db import init_db
+
+@pytest.fixture(scope="session", autouse=True)
+def isolated_test_session_env():
+    """Autouse session fixture to ensure tests never touch the repo-root saha.db.
+
+    Points SAHA_DB_PATH and SAHA_WORKSPACE_ROOT at a temporary directory
+    for the duration of the test session.
+    """
+    temp_dir = tempfile.mkdtemp(prefix="saha_test_session_")
+    temp_path = Path(temp_dir)
+    test_db = temp_path / "saha_test.db"
+    test_ws = temp_path / "workspace"
+    test_ws.mkdir(parents=True, exist_ok=True)
+
+    old_db = os.environ.get("SAHA_DB_PATH")
+    old_ws = os.environ.get("SAHA_WORKSPACE_ROOT")
+
+    os.environ["SAHA_DB_PATH"] = str(test_db)
+    os.environ["SAHA_WORKSPACE_ROOT"] = str(test_ws)
+
+    # Initialize schema in isolated database
+    init_db(str(test_db))
+
+    yield {
+        "root": temp_path,
+        "db": test_db,
+        "workspace": test_ws,
+    }
+
+    # Restore previous environment variables
+    if old_db is not None:
+        os.environ["SAHA_DB_PATH"] = old_db
+    else:
+        os.environ.pop("SAHA_DB_PATH", None)
+
+    if old_ws is not None:
+        os.environ["SAHA_WORKSPACE_ROOT"] = old_ws
+    else:
+        os.environ.pop("SAHA_WORKSPACE_ROOT", None)
+
+    shutil.rmtree(temp_dir, ignore_errors=True)
