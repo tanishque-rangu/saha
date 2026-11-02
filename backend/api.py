@@ -55,6 +55,30 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = PROJECT_ROOT / "web"
 
 logger = logging.getLogger("saha.api")
+class TokenRedactingLoggingFilter(logging.Filter):
+    PATTERNS = [
+        re.compile(r"(?i)(X-Saha-Owner\s*[:=]\s*)[A-Za-z0-9_\-\.]{8,}"),
+        re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9_\-\.]{8,}"),
+        re.compile(r"(saha-(?:personal|device)-[A-Za-z0-9_\-]{8,})"),
+    ]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+            for pat in self.PATTERNS:
+                if pat.groups > 0 and ("X-Saha-Owner" in pat.pattern or "Bearer" in pat.pattern):
+                    msg = pat.sub(r"\g<1>[REDACTED_TOKEN]", msg)
+                else:
+                    msg = pat.sub(r"[REDACTED_TOKEN]", msg)
+            record.msg = msg
+            record.args = ()
+            record.message = msg
+        except Exception:
+            pass
+        return True
+logging.getLogger().addFilter(TokenRedactingLoggingFilter())
+logger.addFilter(TokenRedactingLoggingFilter())
+
 
 # Verify database and workspace directory writability or fallback at initialization
 check_and_init_data_dirs()
@@ -92,12 +116,52 @@ async def lifespan(app: FastAPI):
         STARTUP_RECOVERY_STATUS["error"] = f"Storage initialization failed: {err}"
         raise
 
-    # Personal mode validation (C3): refuse to start without SAHA_SECRET_KEY
+    mode = os.getenv("SAHA_MODE", "").strip().lower()
+    allow_anon_dev = os.getenv("SAHA_ALLOW_ANONYMOUS_DEV", "false").lower() in ("true", "1", "yes")
+
+    # H2: Refuse to start if dev anonymous flag is combined with public or personal mode
+    if allow_anon_dev and mode in ("public", "personal"):
+        err_msg = f"Security violation: SAHA_ALLOW_ANONYMOUS_DEV=true is strictly forbidden in {mode} mode."
+        STARTUP_RECOVERY_STATUS["error"] = err_msg
+        raise RuntimeError(err_msg)
+
+    # H1 & H3: Personal mode validation
     if is_personal_mode():
-        if not os.getenv("SAHA_SECRET_KEY") or not os.getenv("SAHA_SECRET_KEY").strip():
+        # SAHA_PERSONAL_TOKEN_HASH check (H1)
+        token_hash = os.getenv("SAHA_PERSONAL_TOKEN_HASH", "").strip().lower()
+        if not token_hash:
+            err_msg = "SAHA_PERSONAL_TOKEN_HASH environment variable is required in personal mode."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+        if len(token_hash) != 64 or not all(c in "0123456789abcdef" for c in token_hash):
+            err_msg = "SAHA_PERSONAL_TOKEN_HASH must be a valid 64-character SHA-256 hex string."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+
+        # SAHA_SECRET_KEY Fernet validation (H3)
+        secret_key = os.getenv("SAHA_SECRET_KEY", "").strip()
+        if not secret_key:
             err_msg = "SAHA_SECRET_KEY environment variable is required in personal mode to initialize the encrypted secrets store."
             STARTUP_RECOVERY_STATUS["error"] = err_msg
             raise RuntimeError(err_msg)
+        from backend.secrets_store import validate_fernet_key
+        try:
+            validate_fernet_key(secret_key)
+        except ValueError as e:
+            err_msg = f"SAHA_SECRET_KEY validation failed: {e}"
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+
+    # H8: Shell execution startup checks & warnings
+    enable_shell = os.getenv("SAHA_ENABLE_SHELL", "false").lower() in ("true", "1", "yes")
+    if enable_shell:
+        if mode in ("public", "personal"):
+            logger.warning("Startup warning: SAHA_ENABLE_SHELL is strictly ignored in %s mode.", mode)
+        elif mode == "dev":
+            if os.getenv("SAHA_UNSAFE_SHELL_ACKNOWLEDGED", "").strip().upper() != "YES":
+                logger.warning("Startup warning: SAHA_ENABLE_SHELL in dev mode requires SAHA_UNSAFE_SHELL_ACKNOWLEDGED=YES.")
+        else:
+            logger.warning("Startup warning: SAHA_ENABLE_SHELL requires dev mode with SAHA_UNSAFE_SHELL_ACKNOWLEDGED=YES.")
 
     # Execute stale running task recovery exactly once
     try:
@@ -149,6 +213,34 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
 )
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Apply strict browser security headers and cache control (H9)."""
+    response = await call_next(request)
+    path = request.url.path
+
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'; "
+        "base-uri 'none';"
+    )
+
+    if not (path in ("/", "/index.html", "/favicon.ico") or path.startswith("/assets/") or path.startswith("/static/")):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+
+    return response
+
 
 
 @app.middleware("http")
@@ -400,8 +492,18 @@ def is_demo_mode() -> bool:
 
 
 def get_owner_info(request: Request) -> Tuple[str, str]:
-    """Extract owner token and hashed owner_id from request header X-Saha-Owner."""
+    """Extract owner token and hashed owner_id from request header X-Saha-Owner.
+    
+    Enforces strict mode rules:
+    - Personal mode: requires valid token (min 40 chars) matching SAHA_PERSONAL_TOKEN_HASH
+      or a valid, unrevoked device token issued for this owner.
+    - Public mode: requires valid token (min 32 chars).
+    - Dev mode: requires token, or falls back to anonymous dev owner ONLY IF
+      SAHA_MODE=dev AND SAHA_ALLOW_ANONYMOUS_DEV=true.
+    - All other modes/cases without valid token receive 401 Unauthorized.
+    """
     raw_token = request.headers.get("X-Saha-Owner", "").strip()
+    mode = os.getenv("SAHA_MODE", "").strip().lower()
 
     if is_personal_mode():
         if not raw_token or len(raw_token) < 40:
@@ -409,20 +511,35 @@ def get_owner_info(request: Request) -> Tuple[str, str]:
                 status_code=401,
                 detail="Unauthorized: Valid X-Saha-Owner header (minimum 40 characters) required in personal mode.",
             )
-        owner_id, status = resolve_owner_id(raw_token)
-        if status == "revoked":
+        expected_hash = os.getenv("SAHA_PERSONAL_TOKEN_HASH", "").strip().lower()
+        if not expected_hash:
             raise HTTPException(
-                status_code=401,
-                detail="Unauthorized: Owner token has been revoked.",
+                status_code=500,
+                detail="Server misconfiguration: SAHA_PERSONAL_TOKEN_HASH is not set.",
             )
-        from backend.db import get_or_set_personal_owner
-        allowed, locked_owner_id = get_or_set_personal_owner(owner_id)
-        if not allowed:
-            raise HTTPException(
-                status_code=403,
-                detail="Forbidden: Personal mode is locked to a single owner.",
-            )
-        return raw_token, owner_id
+        
+        token_hash = hash_owner_token(raw_token).lower()
+
+        # 1. Primary personal token check
+        if token_hash == expected_hash:
+            owner_id, status = resolve_owner_id(raw_token)
+            if status == "revoked":
+                raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+            from backend.db import update_token_last_used
+            update_token_last_used(token_hash)
+            return raw_token, expected_hash
+
+        # 2. Check if it is a device token belonging to this personal owner
+        resolved_owner_id, status = resolve_owner_id(raw_token)
+        if status == "active" and resolved_owner_id.lower() == expected_hash:
+            from backend.db import update_token_last_used
+            update_token_last_used(token_hash)
+            return raw_token, expected_hash
+
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: Token does not match personal mode owner.",
+        )
 
     if is_public_mode():
         if not raw_token or len(raw_token) < 32:
@@ -430,16 +547,29 @@ def get_owner_info(request: Request) -> Tuple[str, str]:
                 status_code=401,
                 detail="Unauthorized: Valid X-Saha-Owner header (minimum 32 characters) required in public mode.",
             )
-    else:
-        if not raw_token:
+        owner_id, status = resolve_owner_id(raw_token)
+        if status == "revoked":
+            raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+        from backend.db import update_token_last_used
+        update_token_last_used(hash_owner_token(raw_token))
+        return raw_token, owner_id
+
+    # Non-public, non-personal (e.g. dev mode)
+    if not raw_token:
+        allow_anon_dev = os.getenv("SAHA_ALLOW_ANONYMOUS_DEV", "false").lower() in ("true", "1", "yes")
+        if mode == "dev" and allow_anon_dev:
             raw_token = "default-anonymous-owner"
-    
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: X-Saha-Owner header required.",
+            )
+
     owner_id, status = resolve_owner_id(raw_token)
     if status == "revoked":
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized: Owner token has been revoked.",
-        )
+        raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+    from backend.db import update_token_last_used
+    update_token_last_used(hash_owner_token(raw_token))
     return raw_token, owner_id
 
 
@@ -1123,3 +1253,74 @@ def get_audit_endpoint(request: Request, limit: int = 100) -> Dict[str, Any]:
     events = get_audit_events(owner_id=owner_id, limit=limit)
     return {"audit_events": events, "owner_id": owner_id, "count": len(events)}
 
+
+
+# -------------------------------------------------------------------------
+# DEVICE TOKENS & PAIRING CODES (H11)
+# -------------------------------------------------------------------------
+
+
+@app.get("/owner/devices")
+def list_devices_endpoint(request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    from backend.db import list_owner_devices
+    devices = list_owner_devices(owner_id)
+    return {"devices": devices, "count": len(devices)}
+
+
+@app.post("/owner/devices/rotate")
+def rotate_this_device_endpoint(request: Request) -> Dict[str, Any]:
+    raw_token, owner_id = get_owner_info(request)
+    from backend.db import rotate_owner_token
+    import secrets
+    new_token = f"saha-device-{secrets.token_hex(32)}"
+    _, final_new_token = rotate_owner_token(raw_token, new_token)
+    return {"status": "rotated", "new_token": final_new_token}
+
+
+@app.post("/owner/devices/revoke")
+def revoke_device_endpoint(payload: Dict[str, str], request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    token_hash = payload.get("token_hash")
+    if not token_hash:
+        raise HTTPException(status_code=400, detail="Missing 'token_hash' parameter.")
+    from backend.db import revoke_device_by_hash
+    revoked = revoke_device_by_hash(owner_id, token_hash)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Device token not found or already revoked.")
+    return {"status": "revoked", "token_hash": token_hash}
+
+
+@app.post("/owner/devices/revoke-all")
+def revoke_all_devices_endpoint(request: Request) -> Dict[str, Any]:
+    raw_token, owner_id = get_owner_info(request)
+    from backend.db import revoke_all_devices_for_owner, hash_owner_token
+    current_hash = hash_owner_token(raw_token)
+    count = revoke_all_devices_for_owner(owner_id, keep_token_hash=current_hash)
+    return {"status": "revoked_others", "count": count}
+
+
+@app.post("/owner/pairing/generate")
+def generate_pairing_code_endpoint(request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    from backend.db import create_pairing_code
+    code = create_pairing_code(owner_id, expiry_seconds=300)
+    return {"pairing_code": code, "expires_in_seconds": 300}
+
+
+@app.post("/owner/pairing/redeem")
+def redeem_pairing_code_endpoint(payload: Dict[str, str]) -> Dict[str, Any]:
+    code = payload.get("code") or payload.get("pairing_code")
+    device_name = payload.get("device_name", "Paired Device")
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing 'code' parameter.")
+    from backend.db import redeem_pairing_code
+    try:
+        new_token, owner_id = redeem_pairing_code(code, device_name=device_name)
+        return {
+            "status": "redeemed",
+            "device_token": new_token,
+            "device_name": device_name,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

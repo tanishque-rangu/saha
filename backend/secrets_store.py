@@ -1,8 +1,13 @@
 """Encrypted Credential Store for Saha Personal Mode.
 
 Encrypts connector credentials at rest with authenticated symmetric encryption (Fernet / AES-HMAC).
-Key is derived from SAHA_SECRET_KEY.
-Refuses to start in personal mode without SAHA_SECRET_KEY.
+Key is strictly validated as a valid 32-byte urlsafe base64-encoded Fernet key from SAHA_SECRET_KEY.
+Refuses to start in personal mode without a valid SAHA_SECRET_KEY.
+
+KEY STORAGE & BACKUP NOTICE:
+- Store SAHA_SECRET_KEY in a dedicated secure secret store or encrypted environment.
+- CRITICAL: If you lose SAHA_SECRET_KEY, all encrypted credentials and encrypted database/vault
+  backups will be permanently lost and unrecoverable.
 
 Guarantees:
 - Credentials are decrypted ONLY inside the tool executor immediately prior to dispatch.
@@ -11,7 +16,6 @@ Guarantees:
 """
 
 import base64
-import hashlib
 import json
 import os
 import time
@@ -27,9 +31,11 @@ def is_personal_mode() -> bool:
     return os.getenv("SAHA_MODE", "").strip().lower() == "personal"
 
 
-def get_cipher(secret_key: Optional[str] = None) -> Fernet:
-    """Derive an authenticated 32-byte urlsafe Fernet key from SAHA_SECRET_KEY."""
-    key = secret_key or os.getenv("SAHA_SECRET_KEY")
+def validate_fernet_key(key: Optional[str]) -> bytes:
+    """Validate that key is a genuine 32-byte urlsafe base64-encoded Fernet key.
+    
+    Refuses short, weak, or non-base64 keys. Bare SHA-256 derivation is explicitly disallowed.
+    """
     if not key or not key.strip():
         if is_personal_mode():
             raise RuntimeError(
@@ -37,9 +43,27 @@ def get_cipher(secret_key: Optional[str] = None) -> Fernet:
             )
         raise ValueError("SAHA_SECRET_KEY is required to perform secret store encryption/decryption.")
 
-    derived_bytes = hashlib.sha256(key.strip().encode("utf-8")).digest()
-    fernet_key = base64.urlsafe_b64encode(derived_bytes)
-    return Fernet(fernet_key)
+    raw_key = key.strip().encode("utf-8")
+    try:
+        decoded = base64.urlsafe_b64decode(raw_key)
+        if len(decoded) != 32:
+            raise ValueError(
+                f"SAHA_SECRET_KEY must decode to exactly 32 bytes (got {len(decoded)} bytes). Weak or raw strings are rejected."
+            )
+        # Verify Fernet constructor accepts the key
+        Fernet(raw_key)
+        return raw_key
+    except Exception as e:
+        raise ValueError(
+            f"SAHA_SECRET_KEY is not a valid Fernet key: {e}. Generate a valid key using 'python scripts/gen_secret_key.py'."
+        ) from e
+
+
+def get_cipher(secret_key: Optional[str] = None) -> Fernet:
+    """Instantiate authenticated Fernet cipher using validated SAHA_SECRET_KEY."""
+    key = secret_key or os.getenv("SAHA_SECRET_KEY")
+    key_bytes = validate_fernet_key(key)
+    return Fernet(key_bytes)
 
 
 def store_connector_credentials(

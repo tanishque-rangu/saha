@@ -24,9 +24,13 @@ def isolated_test_session_env():
 
     old_db = os.environ.get("SAHA_DB_PATH")
     old_ws = os.environ.get("SAHA_WORKSPACE_ROOT")
+    old_mode = os.environ.get("SAHA_MODE")
+    old_anon_dev = os.environ.get("SAHA_ALLOW_ANONYMOUS_DEV")
 
     os.environ["SAHA_DB_PATH"] = str(test_db)
     os.environ["SAHA_WORKSPACE_ROOT"] = str(test_ws)
+    os.environ["SAHA_MODE"] = "dev"
+    os.environ["SAHA_ALLOW_ANONYMOUS_DEV"] = "true" 
 
     # Initialize schema in isolated database
     init_db(str(test_db))
@@ -47,5 +51,15 @@ def isolated_test_session_env():
         os.environ["SAHA_WORKSPACE_ROOT"] = old_ws
     else:
         os.environ.pop("SAHA_WORKSPACE_ROOT", None)
+
+    if old_mode is not None:
+        os.environ["SAHA_MODE"] = old_mode
+    else:
+        os.environ.pop("SAHA_MODE", None)
+
+    if old_anon_dev is not None:
+        os.environ["SAHA_ALLOW_ANONYMOUS_DEV"] = old_anon_dev
+    else:
+        os.environ.pop("SAHA_ALLOW_ANONYMOUS_DEV", None)
 
     shutil.rmtree(temp_dir, ignore_errors=True)

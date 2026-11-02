@@ -165,6 +165,34 @@ def get_scrubbed_env() -> Dict[str, str]:
     return scrubbed
 
 
+def _apply_posix_resource_limits() -> None:
+    """Apply POSIX resource limits to child processes (H8).
+    
+    Limits enforced:
+    - CPU time: 10s soft limit, 15s hard limit
+    - Address space (virtual memory): 512 MB
+    - File size: 10 MB maximum file write
+    - Process count (NPROC): 64 child processes/threads maximum
+    """
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CPU, (10, 15))
+        as_bytes = 512 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_AS, (as_bytes, as_bytes))
+        fsize_bytes = 10 * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_FSIZE, (fsize_bytes, fsize_bytes))
+        if hasattr(resource, "RLIMIT_NPROC"):
+            resource.setrlimit(resource.RLIMIT_NPROC, (64, 64))
+    except Exception:
+        pass
+
+
+# WINDOWS ISOLATION NOTICE (H8):
+# On Windows, child processes share the host OS user token and have NO kernel-level
+# namespace or cgroup isolation. Any script executed via python subprocess runs
+# with the full permissions of the host user process. True isolation requires
+# the containerized isolated runner (see docs/design/isolated-runner.md).
+
 def run_python_subprocess(
     script_arg: str,
     script_params: List[str],
@@ -182,6 +210,7 @@ def run_python_subprocess(
     cmd = [sys.executable, "-I", str(resolved_script)] + script_params
     scrubbed_env = get_scrubbed_env()
 
+    preexec = _apply_posix_resource_limits if sys.platform != "win32" else None
     try:
         proc = subprocess.run(
             cmd,
@@ -191,6 +220,7 @@ def run_python_subprocess(
             text=True,
             timeout=timeout,
             env=scrubbed_env,
+            preexec_fn=preexec,
         )
         stdout = (proc.stdout or "")[:MAX_OUTPUT_BYTES]
         stderr = (proc.stderr or "")[:MAX_OUTPUT_BYTES]

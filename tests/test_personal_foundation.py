@@ -39,10 +39,15 @@ from scripts.gen_token import generate_personal_token
 from scripts.restore import restore_backup
 
 
+DEFAULT_PERSONAL_TOKEN = "saha-personal-owner-test-token-0000000000000000000000000"
+DEFAULT_PERSONAL_TOKEN_HASH = hashlib.sha256(DEFAULT_PERSONAL_TOKEN.encode("utf-8")).hexdigest()
+VALID_FERNET_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+
 @pytest.fixture(autouse=True)
 def ensure_personal_mode_for_suite(monkeypatch):
     monkeypatch.setenv("SAHA_MODE", "personal")
-    monkeypatch.setenv("SAHA_SECRET_KEY", "super-secret-key-32-bytes-minimum-length!!")
+    monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)
+    monkeypatch.setenv("SAHA_PERSONAL_TOKEN_HASH", DEFAULT_PERSONAL_TOKEN_HASH)
 
 
 # Helper args model for test tools
@@ -104,12 +109,16 @@ def test_level_enforcement_in_policy():
 
 
 def test_personal_mode_owner_isolation(monkeypatch, tmp_path):
-    """Personal mode requires min 40 char token and locks to a single owner."""
+    """Personal mode requires min 40 char token, matching SAHA_PERSONAL_TOKEN_HASH (H1)."""
     test_db = tmp_path / "personal_auth.db"
     init_db(str(test_db))
     monkeypatch.setenv("SAHA_MODE", "personal")
     monkeypatch.setenv("SAHA_DB_PATH", str(test_db))
-    monkeypatch.setenv("SAHA_SECRET_KEY", "super-secret-key-32-bytes-minimum-length-for-fernet")
+    monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)
+
+    valid_token_1 = "saha-personal-owner-token-alpha-0123456789abcdef0123456789"
+    owner_hash = hash_owner_token(valid_token_1)
+    monkeypatch.setenv("SAHA_PERSONAL_TOKEN_HASH", owner_hash)
 
     client = TestClient(backend.api.app)
 
@@ -120,25 +129,24 @@ def test_personal_mode_owner_isolation(monkeypatch, tmp_path):
     assert res.status_code == 401
     assert "minimum 40 characters" in res.json()["detail"]
 
-    # 2. Valid token (>= 40 chars) succeeds and claims the personal owner slot
-    valid_token_1 = "saha-personal-owner-token-alpha-0123456789abcdef0123456789"
+    # 2. Valid token matching SAHA_PERSONAL_TOKEN_HASH succeeds
     assert len(valid_token_1) >= 40
     res = client.get("/connectors", headers={"X-Saha-Owner": valid_token_1})
     assert res.status_code == 200
 
-    # 3. Second owner token (>= 40 chars) is rejected with 403 (single owner locked)
+    # 3. Second owner token (>= 40 chars) that does not match personal owner hash is rejected with 401 (H1)
     valid_token_2 = "saha-personal-owner-token-bravo-9876543210fedcba9876543210"
     assert len(valid_token_2) >= 40
     res = client.get("/connectors", headers={"X-Saha-Owner": valid_token_2})
-    assert res.status_code == 403
-    assert "locked to a single owner" in res.json()["detail"]
+    assert res.status_code == 401
+    assert "does not match personal mode owner" in res.json()["detail"]
 
 
 def test_credential_encryption_and_raw_sqlite_scan(monkeypatch, tmp_path):
     """Credentials are encrypted at rest with Fernet cipher and plaintext token is absent from SQLite binary."""
     test_db = tmp_path / "encrypted_vault.db"
     init_db(str(test_db))
-    secret_key = "test-encryption-key-for-saha-personal-mode"
+    secret_key = VALID_FERNET_KEY
     monkeypatch.setenv("SAHA_SECRET_KEY", secret_key)
     monkeypatch.setenv("SAHA_DB_PATH", str(test_db))
 
@@ -178,7 +186,7 @@ def test_no_credential_in_api_response_or_logs(monkeypatch, tmp_path):
     init_db(str(test_db))
     monkeypatch.setenv("SAHA_MODE", "personal")
     monkeypatch.setenv("SAHA_DB_PATH", str(test_db))
-    monkeypatch.setenv("SAHA_SECRET_KEY", "secure-saha-key-12345678901234567890")
+    monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)
 
     owner_token = "saha-personal-owner-test-token-0000000000000000000000000"
     client = TestClient(backend.api.app)
@@ -339,10 +347,10 @@ def test_audit_entries_in_get_audit(monkeypatch, tmp_path):
     init_db(str(test_db))
     monkeypatch.setenv("SAHA_MODE", "personal")
     monkeypatch.setenv("SAHA_DB_PATH", str(test_db))
-    monkeypatch.setenv("SAHA_SECRET_KEY", "key-for-audit-test-key-12345678901234")
-
+    monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)
     owner_token = "saha-personal-owner-audit-token-01234567890123456789"
     owner_id = hash_owner_token(owner_token)
+    monkeypatch.setenv("SAHA_PERSONAL_TOKEN_HASH", owner_id)
 
     from backend.db import log_audit_event
     log_audit_event(
@@ -389,7 +397,7 @@ def test_backup_and_restore_round_trip(tmp_path):
     backups_dir.mkdir()
 
     init_db(str(db_file))
-    secret_key = "backup-encryption-key-minimum-32-bytes-secure"
+    secret_key = VALID_FERNET_KEY
 
     # Seed data into DB and vault
     task = Ledger.create_task(goal="Backup goal", owner_id="owner_bk", db_path=str(db_file))

@@ -41,7 +41,7 @@ def run_demo() -> int:
 
     # 1. Environment setup
     os.environ["SAHA_MODE"] = "personal"
-    os.environ["SAHA_SECRET_KEY"] = "saha-demo-personal-secret-key-32-bytes!"
+    os.environ["SAHA_SECRET_KEY"] = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 
     with tempfile.TemporaryDirectory(prefix="saha_personal_demo_") as tmp_dir:
         tmp_path = Path(tmp_dir)
@@ -61,6 +61,7 @@ def run_demo() -> int:
         # Personal owner token (>= 40 characters)
         raw_owner_token = "saha-personal-demo-token-0123456789abcdef0123456789"
         owner_id = hash_owner_token(raw_owner_token)
+        os.environ["SAHA_PERSONAL_TOKEN_HASH"] = owner_id
 
         print(f"\n[1] Initialized Personal Mode with Owner ID: {owner_id[:16]}...")
         print(f"    Database : {demo_db.name}")

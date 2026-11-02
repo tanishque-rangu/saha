@@ -1,3 +1,4 @@
+import json
 """Notes Vault Connector for Saha Personal Mode.
 
 Backed by files in the owner's local vault directory.
@@ -45,7 +46,8 @@ class ReadNoteArgs(BaseModel):
 
 
 def execute_read_note(args: ReadNoteArgs, credentials: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    owner_id = (credentials or {}).get("owner_id", "default")
+    creds = credentials or {}
+    owner_id = creds.get("owner_id", "default")
     vault = get_owner_vault_dir(owner_id)
     filename = sanitize_filename(args.title)
     filepath = vault / filename
@@ -55,12 +57,33 @@ def execute_read_note(args: ReadNoteArgs, credentials: Optional[Dict[str, Any]] 
 
     content = filepath.read_text(encoding="utf-8")
     content_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+    # Check taint provenance (H12): reading a tainted note taints the task
+    is_tainted_source = False
+    meta_file = filepath.with_suffix(filepath.suffix + ".meta.json")
+    if meta_file.exists():
+        try:
+            mdata = json.loads(meta_file.read_text(encoding="utf-8"))
+            if mdata.get("tainted_source"):
+                is_tainted_source = True
+        except Exception:
+            pass
+
+    if is_tainted_source and creds.get("task_id"):
+        from backend.db import mark_task_tainted
+        mark_task_tainted(
+            creds["task_id"],
+            reason=f"Read note '{args.title}' originating from tainted source",
+            db_path=creds.get("db_path"),
+        )
+
     return {
         "title": args.title,
         "content": content,
         "sha256": content_sha,
         "owner_id": owner_id,
         "path": str(filepath),
+        "tainted_source": is_tainted_source,
     }
 
 
@@ -131,7 +154,8 @@ class CreateNoteArgs(BaseModel):
 
 
 def execute_create_note(args: CreateNoteArgs, credentials: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    owner_id = (credentials or {}).get("owner_id", "default")
+    creds = credentials or {}
+    owner_id = creds.get("owner_id", "default")
     vault = get_owner_vault_dir(owner_id)
     filename = sanitize_filename(args.title)
     filepath = vault / filename
@@ -140,12 +164,27 @@ def execute_create_note(args: CreateNoteArgs, credentials: Optional[Dict[str, An
     expected_sha = hashlib.sha256(content_bytes).hexdigest()
     filepath.write_bytes(content_bytes)
 
+    # Taint provenance (H12): notes created by tainted tasks carry a tainted_source flag
+    task_id = creds.get("task_id")
+    is_tainted = creds.get("is_tainted", False)
+    if not is_tainted and task_id:
+        from backend.db import is_task_tainted
+        is_tainted = is_task_tainted(task_id, db_path=creds.get("db_path"))
+
+    if is_tainted:
+        meta_file = filepath.with_suffix(filepath.suffix + ".meta.json")
+        meta_file.write_text(
+            json.dumps({"tainted_source": True, "created_by_task": task_id}),
+            encoding="utf-8",
+        )
+
     return {
         "title": args.title,
         "path": str(filepath),
         "bytes_written": len(content_bytes),
         "sha256": expected_sha,
         "owner_id": owner_id,
+        "tainted_source": bool(is_tainted),
     }
 
 

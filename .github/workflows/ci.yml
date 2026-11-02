@@ -2,7 +2,7 @@ name: Saha CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "security-hardening", "post-hackathon" ]
   pull_request:
     branches: [ "main" ]
 

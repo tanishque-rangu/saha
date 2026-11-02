@@ -70,7 +70,8 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
 
     # Policy Check BEFORE running or tool execution
     policy = get_owner_policy(owner_id, db_path=db_path)
-    allowed, block_reason = evaluate_step_policy(
+    from backend.policy import PolicyDecision, is_personal_mode
+    decision, block_reason = evaluate_step_policy(
         tool=step.tool,
         args=args,
         policy=policy,
@@ -80,54 +81,124 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
         db_path=db_path,
     )
     approval_id_used = None
-    if not allowed:
-        # Check if an explicit owner approval already exists for this step (C5)
+    allowed = False
+
+    if decision == PolicyDecision.DENY:
+        # STRICT DENY: Can NEVER be satisfied by an approval (H6)
+        reason_msg = f"DENIED by policy: {block_reason}"
+        from backend.db import log_audit_event, is_task_tainted
         from backend.policy import compute_args_hash
-        with get_db(db_path) as conn:
-            app_row = conn.execute(
-                "SELECT id, args_hash FROM approvals WHERE step_id = ? AND owner_id = ? AND status = 'approved' ORDER BY resolved_at DESC LIMIT 1",
-                (step.id, owner_id),
-            ).fetchone()
-
-        if app_row:
-            current_hash = compute_args_hash(args)
-            if not app_row["args_hash"] or app_row["args_hash"] == current_hash:
-                allowed = True
-                approval_id_used = app_row["id"]
-
-    if not allowed:
-        reason_msg = block_reason or "Blocked by owner policy"
-        from backend.db import is_task_tainted
-        from backend.policy import compute_args_hash
-        is_tainted = is_task_tainted(task_id, db_path=db_path)
-        preview_str = None
-        if step.tool.startswith("connector:"):
-            try:
-                from backend.connectors.registry import GLOBAL_REGISTRY
-                parts = step.tool.split(":", 2)
-                cid = parts[1]
-                tname = parts[2] if len(parts) > 2 else args.get("tool_name", "")
-                ctool = GLOBAL_REGISTRY.get_tool(cid, tname)
-                if ctool:
-                    preview_str = ctool.preview(ctool.args_schema(**args))
-            except Exception:
-                pass
-        if not preview_str:
-            preview_str = f"Execute tool '{step.tool}' with arguments {list(args.keys())}"
-
-        create_approval(
+        cid = step.tool.split(":")[1] if step.tool.startswith("connector:") else "core"
+        tname = step.tool.split(":")[2] if step.tool.startswith("connector:") else step.tool
+        log_audit_event(
             owner_id=owner_id,
-            task_id=task_id,
-            step_id=step.id,
-            tool=step.tool,
-            args=args,
-            reason=reason_msg,
+            connector=cid,
+            tool=tname,
+            level="deny",
             args_hash=compute_args_hash(args),
-            preview=preview_str,
-            tainted=is_tainted,
+            approval_id=None,
+            probe_result=reason_msg,
+            tainted=is_task_tainted(task_id, db_path=db_path),
+            status="denied",
             db_path=db_path,
         )
         return Ledger.mark_step_blocked(step.id, reason=reason_msg, db_path=db_path)
+
+    elif decision == PolicyDecision.NEEDS_APPROVAL:
+        # Check if an explicit owner approval exists, is not expired, and matches args hash (H5)
+        from backend.policy import compute_args_hash, is_approval_expired
+        with get_db(db_path) as conn:
+            app_row = conn.execute(
+                """
+                SELECT id, args_hash, created_at, status FROM approvals
+                WHERE owner_id = ? AND task_id = ? AND step_id = ? AND tool = ? AND status = 'approved'
+                ORDER BY resolved_at DESC LIMIT 1
+                """,
+                (owner_id, task_id, step.id, step.tool),
+            ).fetchone()
+
+        if app_row:
+            if is_approval_expired(app_row["created_at"]):
+                with get_db(db_path) as conn:
+                    conn.execute("UPDATE approvals SET status = 'expired' WHERE id = ?", (app_row["id"],))
+            else:
+                current_hash = compute_args_hash(args)
+                if not app_row["args_hash"] or app_row["args_hash"] == current_hash:
+                    # Single-use consumption (H5)
+                    from backend.db import utc_now_iso, log_audit_event, is_task_tainted
+                    consumed_time = utc_now_iso()
+                    with get_db(db_path) as conn:
+                        conn.execute(
+                            "UPDATE approvals SET status = 'consumed', consumed_at = ? WHERE id = ?",
+                            (consumed_time, app_row["id"]),
+                        )
+                    allowed = True
+                    approval_id_used = app_row["id"]
+                    cid = step.tool.split(":")[1] if step.tool.startswith("connector:") else "core"
+                    tname = step.tool.split(":")[2] if step.tool.startswith("connector:") else step.tool
+                    log_audit_event(
+                        owner_id=owner_id,
+                        connector=cid,
+                        tool=tname,
+                        level="approval",
+                        args_hash=current_hash,
+                        approval_id=approval_id_used,
+                        probe_result="Approval consumed for execution",
+                        tainted=is_task_tainted(task_id, db_path=db_path),
+                        status="consumed",
+                        db_path=db_path,
+                    )
+
+        if not allowed:
+            reason_msg = block_reason or "Blocked by owner policy"
+            from backend.db import is_task_tainted, log_audit_event
+            from backend.policy import compute_args_hash
+            is_tainted = is_task_tainted(task_id, db_path=db_path)
+            preview_str = None
+            if step.tool.startswith("connector:"):
+                try:
+                    from backend.connectors.registry import GLOBAL_REGISTRY
+                    parts = step.tool.split(":", 2)
+                    cid = parts[1]
+                    tname = parts[2] if len(parts) > 2 else args.get("tool_name", "")
+                    ctool = GLOBAL_REGISTRY.get_tool(cid, tname)
+                    if ctool:
+                        preview_str = ctool.preview(ctool.args_schema(**args))
+                except Exception:
+                    pass
+            if not preview_str:
+                preview_str = f"Execute tool '{step.tool}' with arguments {list(args.keys())}"
+
+            app_id = create_approval(
+                owner_id=owner_id,
+                task_id=task_id,
+                step_id=step.id,
+                tool=step.tool,
+                args=args,
+                reason=reason_msg,
+                args_hash=compute_args_hash(args),
+                preview=preview_str,
+                tainted=is_tainted,
+                db_path=db_path,
+            )
+            cid = step.tool.split(":")[1] if step.tool.startswith("connector:") else "core"
+            tname = step.tool.split(":")[2] if step.tool.startswith("connector:") else step.tool
+            log_audit_event(
+                owner_id=owner_id,
+                connector=cid,
+                tool=tname,
+                level="write_approve" if is_personal_mode() else "policy",
+                args_hash=compute_args_hash(args),
+                approval_id=app_id,
+                probe_result=reason_msg,
+                tainted=is_tainted,
+                status="blocked",
+                db_path=db_path,
+            )
+            return Ledger.mark_step_blocked(step.id, reason=reason_msg, db_path=db_path)
+
+    else:
+        allowed = True
 
     # RULE 1: Log running BEFORE executing
     step = Ledger.mark_step_running(step_id, db_path=db_path)
@@ -341,6 +412,10 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
             # Credentials decrypted ONLY inside tool executor
             creds = get_connector_credentials(owner_id, cid, db_path=db_path) or {}
             creds["owner_id"] = owner_id
+            creds["task_id"] = task_id
+            creds["db_path"] = db_path
+            from backend.db import is_task_tainted
+            creds["is_tainted"] = is_task_tainted(task_id, db_path=db_path)
             typed_args = ctool.args_schema(**args)
             result = ctool.execute(typed_args, creds)
             probe_passed, probe_msg = ctool.probe(typed_args, result)

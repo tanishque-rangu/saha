@@ -11,6 +11,16 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
   <script>
+    // --- SHARED XSS ESCAPE HELPER (H9) ---
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
     tailwind.config = {
       theme: {
         extend: {
@@ -692,10 +702,16 @@
 
             <div id="privacyPairContainer" class="p-3.5 rounded-xl bg-[#FAF9F5] border border-[#E5E3DC] space-y-2">
               <div class="flex items-center justify-between text-xs font-semibold text-[#153426]">
-                <span>Pair URL (Includes Fragment)</span>
+                <span>One-Time Pairing Link (5-Minute Single Use)</span>
                 <button id="privacyCopyPairBtn" onclick="copyPrivacyPairUrl()" class="text-[#2E7D52] hover:text-[#153426] text-xs font-medium">Copy Link</button>
               </div>
-              <input id="privacyPairUrlInput" type="text" readonly class="w-full bg-white border border-[#E5E3DC] rounded-lg p-2 text-[11px] font-mono text-[#5C7065] focus:outline-none" value="Loading pair URL..." />
+              <div id="pairingCodeDisplay" class="text-xs font-mono font-bold text-[#153426] bg-emerald-50 border border-emerald-200 p-2 rounded">
+                Click below to generate a single-use pairing code
+              </div>
+              <input id="privacyPairUrlInput" type="text" readonly class="w-full bg-white border border-[#E5E3DC] rounded-lg p-2 text-[11px] font-mono text-[#5C7065] focus:outline-none" placeholder="Pair URL will appear here..." />
+              <button onclick="generateOneTimePairingCode()" class="w-full py-1.5 px-3 rounded-lg bg-[#153426] text-white text-xs font-medium hover:bg-[#1E4D38] transition">
+                Generate 5-Minute Pairing Code
+              </button>
             </div>
 
             <!-- Egress Quick Counts -->
@@ -730,6 +746,30 @@
               </table>
             </div>
           </div>
+          <!-- Connected Devices & Session Management (H11) -->
+          <div class="saha-card p-6 space-y-4">
+            <div class="pb-3 border-b border-[#E5E3DC] flex items-center justify-between">
+              <div>
+                <h2 class="font-display font-bold text-base text-[#153426]">Connected Devices &amp; Tokens</h2>
+                <p class="text-xs text-[#5C7065] mt-0.5">Rotate your current access token or revoke companion devices</p>
+              </div>
+              <button onclick="loadDevices()" class="text-xs text-[#2E7D52] hover:underline font-medium">Refresh</button>
+            </div>
+
+            <div class="flex items-center space-x-2">
+              <button id="rotateThisTokenBtn" onclick="rotateCurrentDeviceToken()" class="px-3 py-1.5 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] text-xs font-medium text-[#153426] hover:bg-[#F2EFE9] transition">
+                Rotate This Token
+              </button>
+              <button id="revokeOtherDevicesBtn" onclick="revokeAllOtherDevices()" class="px-3 py-1.5 rounded-lg bg-red-50 border border-red-200 text-xs font-medium text-red-700 hover:bg-red-100 transition">
+                Revoke All Other Devices
+              </button>
+            </div>
+
+            <div id="devicesListContainer" class="space-y-2 text-xs">
+              <div class="text-[#5C7065] text-center py-4">Click Refresh to load connected devices.</div>
+            </div>
+          </div>
+
         </div>
       </div>
     </div>
@@ -1697,6 +1737,154 @@
       }
     }
 
+    
+    // --- ONE-TIME PAIRING CODE & DEVICE MANAGEMENT (H11) ---
+    async function generateOneTimePairingCode() {
+      try {
+        const res = await sahaFetch("/owner/pairing/generate", { method: "POST" });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("Failed to generate pairing code: " + (err.detail || res.statusText));
+          return;
+        }
+        const data = await res.json();
+        const code = data.pairing_code;
+        const pairUrl = `${window.location.origin}/#pair_code=${code}`;
+        document.getElementById("privacyPairUrlInput").value = pairUrl;
+        document.getElementById("pairingCodeDisplay").innerText = `Pairing Code: ${code} (Expires in 5 minutes)`;
+      } catch (e) {
+        alert("Failed to generate pairing code: " + e);
+      }
+    }
+
+    async function checkPairCodeInUrl() {
+      const hash = window.location.hash || "";
+      if (hash.startsWith("#pair_code=")) {
+        const code = hash.replace("#pair_code=", "").trim();
+        if (code) {
+          try {
+            const res = await fetch("/owner/pairing/redeem", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pairing_code: code, device_name: "Web Companion" })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (data.device_token) {
+                localStorage.setItem("saha_owner_token", data.device_token);
+                localStorage.setItem("saha_is_paired", "1");
+                cachedOwnerToken = data.device_token;
+                history.replaceState(null, "", window.location.pathname + window.location.search);
+                updateOwnerBadge();
+                alert("Pairing successful! New device token activated.");
+                loadTasks();
+              }
+            } else {
+              const err = await res.json();
+              alert("Pairing failed: " + (err.detail || "Invalid or expired code"));
+            }
+          } catch (e) {
+            console.error("Pairing redemption error:", e);
+          }
+        }
+      }
+    }
+
+    async function loadDevices() {
+      const container = document.getElementById("devicesListContainer");
+      if (!container) return;
+      try {
+        const res = await sahaFetch("/owner/devices");
+        if (!res.ok) {
+          container.innerHTML = `<div class="text-rose-400 py-2">Failed to load devices: ${escapeHtml(res.statusText)}</div>`;
+          return;
+        }
+        const data = await res.json();
+        const devices = data.devices || [];
+        if (devices.length === 0) {
+          container.innerHTML = `<div class="text-[#5C7065] py-2">No active devices registered.</div>`;
+          return;
+        }
+        container.innerHTML = devices.map(d => {
+          const isCurrent = Boolean(d.is_current);
+          const hashPreview = escapeHtml(d.token_hash ? d.token_hash.substring(0, 10) + "..." : "unknown");
+          const name = escapeHtml(d.device_name || "Device");
+          const lastUsed = d.last_used_at ? timeAgo(d.last_used_at) : "Never";
+          return `
+            <div class="p-2.5 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] flex items-center justify-between">
+              <div>
+                <div class="font-medium text-[#153426] flex items-center space-x-2">
+                  <span>${name}</span>
+                  ${isCurrent ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono font-bold">This Device</span>' : ''}
+                </div>
+                <div class="text-[10px] text-[#5C7065] font-mono">Hash: ${hashPreview} &bull; Last used: ${escapeHtml(lastUsed)}</div>
+              </div>
+              <div>
+                ${!isCurrent ? `<button onclick="revokeDevice('${escapeHtml(d.token_hash)}')" class="px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 text-[10px] font-medium border border-red-200">Revoke</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join("");
+      } catch (e) {
+        container.innerHTML = `<div class="text-rose-400 py-2">Error loading devices: ${escapeHtml(String(e))}</div>`;
+      }
+    }
+
+    async function rotateCurrentDeviceToken() {
+      if (!confirm("Rotate this device token? A new token will be generated and saved locally.")) return;
+      try {
+        const res = await sahaFetch("/owner/devices/rotate", { method: "POST" });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("Failed to rotate token: " + (err.detail || res.statusText));
+          return;
+        }
+        const data = await res.json();
+        localStorage.setItem("saha_owner_token", data.new_token);
+        cachedOwnerToken = data.new_token;
+        updateOwnerBadge();
+        alert("Token rotated successfully!");
+        loadDevices();
+      } catch (e) {
+        alert("Error rotating token: " + e);
+      }
+    }
+
+    async function revokeDevice(tokenHash) {
+      if (!confirm("Revoke this device? It will be disconnected immediately.")) return;
+      try {
+        const res = await sahaFetch("/owner/devices/revoke", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token_hash: tokenHash })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("Failed to revoke device: " + (err.detail || res.statusText));
+          return;
+        }
+        loadDevices();
+      } catch (e) {
+        alert("Error revoking device: " + e);
+      }
+    }
+
+    async function revokeAllOtherDevices() {
+      if (!confirm("Revoke all other paired devices? Only this device will retain access.")) return;
+      try {
+        const res = await sahaFetch("/owner/devices/revoke-all", { method: "POST" });
+        if (!res.ok) {
+          const err = await res.json();
+          alert("Failed to revoke all devices: " + (err.detail || res.statusText));
+          return;
+        }
+        alert("All other devices revoked.");
+        loadDevices();
+      } catch (e) {
+        alert("Error revoking other devices: " + e);
+      }
+    }
+
     async function checkHealth() {
       try {
         const res = await sahaFetch("/health");
@@ -1922,11 +2110,11 @@
             <div onclick="selectTask('${t.id}')" class="p-3 rounded-xl border ${cardStyle} cursor-pointer transition flex items-start gap-3">
               ${indicatorIcon}
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-semibold text-[#153426] leading-snug line-clamp-2">${t.goal}</div>
+                <div class="text-xs font-semibold text-[#153426] leading-snug line-clamp-2">${escapeHtml(t.goal)}</div>
                 <div class="flex items-center gap-2 mt-1 text-[11px] text-[#5C7065]">
-                  <span>${statusDesc}</span>
+                  <span>${escapeHtml(statusDesc)}</span>
                   <span class="text-[#A0AEC0]">&bull;</span>
-                  <span class="font-mono text-[10px] text-[#7E9186]">${timeAgo(t.updated_at || t.created_at)}</span>
+                  <span class="font-mono text-[10px] text-[#7E9186]">${escapeHtml(timeAgo(t.updated_at || t.created_at))}</span>
                 </div>
               </div>
             </div>
@@ -2061,8 +2249,8 @@
             <div class="p-4 rounded-xl border bg-[#FAF9F5] border-[#E5E3DC] space-y-3">
               <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
-                  <span class="text-xs font-mono text-[#5C7065]">Step ${s.idx || s.seq || (idx + 1)}</span>
-                  <span class="text-xs font-bold text-[#153426]">${s.intent}</span>
+                  <span class="text-xs font-mono text-[#5C7065]">Step ${escapeHtml(s.idx || s.seq || (idx + 1))}</span>
+                  <span class="text-xs font-bold text-[#153426]">${escapeHtml(s.intent)}</span>
                 </div>
                 <div class="flex items-center gap-2">
                   ${autoHealedBadge}
@@ -2075,12 +2263,12 @@
               <!-- Tool Context -->
               <div class="bg-white rounded-lg p-3 border border-[#E5E3DC] space-y-1.5 text-xs font-mono">
                 <div class="flex items-center justify-between text-[#5C7065]">
-                  <span>Tool: <strong class="text-[#153426] font-semibold">${s.tool}</strong></span>
-                  <span class="text-[10px] text-[#7E9186] truncate max-w-[200px]" title="${modelHandled}">Model: ${modelHandled.split('/').pop()}</span>
+                  <span>Tool: <strong class="text-[#153426] font-semibold">${escapeHtml(s.tool)}</strong></span>
+                  <span class="text-[10px] text-[#7E9186] truncate max-w-[200px]" title="${escapeHtml(modelHandled)}">Model: ${escapeHtml(modelHandled.split('/').pop())}</span>
                 </div>
                 ${s.args && Object.keys(s.args).length > 0 ? `
                   <div class="text-[#153426] break-all text-[11px] bg-[#FAF9F5] p-2.5 rounded border border-[#E5E3DC]">
-                    ${JSON.stringify(s.args)}
+                    ${escapeHtml(JSON.stringify(s.args))}
                   </div>
                 ` : ''}
               </div>
@@ -2095,7 +2283,7 @@
                     </span>
                     <span>${(s.result.bytes_read !== undefined ? s.result.bytes_read : s.result.content.length).toLocaleString()} bytes</span>
                   </div>
-                  <pre class="text-[#153426] font-mono text-[11px] bg-[#FAF9F5] p-3 rounded-lg border border-[#E5E3DC] whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">${s.result.content}</pre>
+                  <pre class="text-[#153426] font-mono text-[11px] bg-[#FAF9F5] p-3 rounded-lg border border-[#E5E3DC] whitespace-pre-wrap max-h-48 overflow-y-auto leading-relaxed">${escapeHtml(s.result.content)}</pre>
                 </div>
               ` : ''}
 
@@ -2111,7 +2299,7 @@
                 <div class="space-y-1.5 text-xs bg-amber-50 border border-amber-200 rounded-lg p-2.5">
                   <div class="flex items-center gap-1.5 text-amber-800 font-bold">
                     <svg class="w-4 h-4 text-amber-600 animate-pulse shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-                    <span>Probe Failed: ${s.drift_reason || 'Artifact missing or altered'}</span>
+                    <span>Probe Failed: ${escapeHtml(s.drift_reason || 'Artifact missing or altered')}</span>
                   </div>
                   ${s.resolved_by ? `<div class="text-[11px] text-[#5C7065]">Reconciled and replaced by step: <code class="text-[#2E7D52] font-mono">${s.resolved_by.substring(0,8)}</code></div>` : ''}
                 </div>
@@ -2119,7 +2307,7 @@
 
               ${s.status === 'blocked' ? `
                 <div class="flex items-center justify-between text-xs bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-amber-800">
-                  <span>Blocked: ${s.block_reason || 'Requires manual approval'}</span>
+                  <span>Blocked: ${escapeHtml(s.block_reason || 'Requires manual approval')}</span>
                   <button onclick="openApprovalsModal()" class="px-2.5 py-1 bg-[#153426] hover:bg-[#1E4734] text-white rounded text-[10px] font-bold shadow-sm">Review</button>
                 </div>
               ` : ''}
@@ -2295,14 +2483,15 @@ async function createTask() {
             <div class="p-3.5 rounded-xl border border-gray-800 bg-gray-950/70 space-y-2">
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-2">
-                  <span class="text-xs font-mono font-bold text-gray-300">${a.tool}</span>
-                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${statusColors[a.status]}">${a.status}</span>
+                  <span class="text-xs font-mono font-bold text-gray-300">${escapeHtml(a.tool)}</span>
+                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${statusColors[a.status]}">${escapeHtml(a.status)}</span>
                 </div>
-                <span class="text-[10px] text-gray-500 font-mono">${new Date(a.created_at).toLocaleTimeString()}</span>
+                <span class="text-[10px] text-gray-500 font-mono">${escapeHtml(new Date(a.created_at).toLocaleTimeString())}</span>
               </div>
-              <div class="text-xs text-gray-300"><span class="text-gray-500 font-semibold">Reason:</span> ${a.reason}</div>
+              ${a.preview ? `<div class="text-xs text-amber-300 font-medium bg-amber-950/40 p-2 rounded border border-amber-900/60">${escapeHtml(a.preview)}</div>` : ''}
+              <div class="text-xs text-gray-300"><span class="text-gray-500 font-semibold">Reason:</span> ${escapeHtml(a.reason)}</div>
               <div class="text-[11px] text-gray-400 font-mono bg-gray-900 p-2 rounded border border-gray-800/80 break-all">
-                Context: ${JSON.stringify(a.context || {})}
+                Context: ${escapeHtml(JSON.stringify(a.context || a.args || {}))}
               </div>
 
               ${isPending ? `
@@ -2413,12 +2602,12 @@ async function createTask() {
               const tagsStr = Array.isArray(l.tags) ? l.tags.join(', ') : (l.tags || '--');
               return `
                 <tr class="hover:bg-gray-800/40">
-                  <td class="p-2.5 text-gray-400 whitespace-nowrap">${new Date(l.created_at).toLocaleTimeString()}</td>
-                  <td class="p-2.5 font-bold text-gray-300">${l.role}</td>
-                  <td class="p-2.5 text-gray-400 max-w-[140px] truncate" title="${l.model}">${l.model}</td>
-                  <td class="p-2.5 text-gray-400 max-w-[160px] truncate" title="${tagsStr}">${tagsStr}</td>
+                  <td class="p-2.5 text-gray-400 whitespace-nowrap">${escapeHtml(new Date(l.created_at).toLocaleTimeString())}</td>
+                  <td class="p-2.5 font-bold text-gray-300">${escapeHtml(l.role)}</td>
+                  <td class="p-2.5 text-gray-400 max-w-[140px] truncate" title="${escapeHtml(l.model)}">${escapeHtml(l.model)}</td>
+                  <td class="p-2.5 text-gray-400 max-w-[160px] truncate" title="${escapeHtml(tagsStr)}">${escapeHtml(tagsStr)}</td>
                   <td class="p-2.5 text-right font-medium text-emerald-400">${(l.input_chars || 0).toLocaleString()} / ${(l.output_chars || 0).toLocaleString()}</td>
-                  <td class="p-2.5 text-right font-medium ${l.redaction_count > 0 ? 'text-amber-400' : 'text-gray-500'}">${l.redaction_count || 0}</td>
+                  <td class="p-2.5 text-right font-medium ${l.redaction_count > 0 ? 'text-amber-400' : 'text-gray-500'}">${escapeHtml(l.redaction_count || 0)}</td>
                 </tr>
               `;
             }).join('');
@@ -2456,6 +2645,7 @@ async function createTask() {
 
     // --- AUTO-POLLING & INITIALIZATION ---
     window.addEventListener("DOMContentLoaded", () => {
+      checkPairCodeInUrl();
       getOwnerToken();
       checkHealth();
       loadTasks();
