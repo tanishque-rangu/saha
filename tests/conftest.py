@@ -63,3 +63,26 @@ def isolated_test_session_env():
         os.environ.pop("SAHA_ALLOW_ANONYMOUS_DEV", None)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def guard_real_llm_calls(monkeypatch):
+    """Ensure no tests make real network LLM calls unless explicitly allowed."""
+    if os.environ.get("SAHA_ALLOW_REAL_LLM_TESTS") == "1":
+        return
+
+    from openai.resources.chat.completions import Completions
+
+    def forbidden_create(*args, **kwargs):
+        raise AssertionError(
+            "Real network LLM call attempted in test without SAHA_ALLOW_REAL_LLM_TESTS=1. "
+            "Mock the model call or create tasks/steps through the Ledger directly."
+        )
+
+    monkeypatch.setattr(Completions, "create", forbidden_create)
+    try:
+        from openai.resources.chat.completions import AsyncCompletions
+        monkeypatch.setattr(AsyncCompletions, "create", forbidden_create)
+    except ImportError:
+        pass
+

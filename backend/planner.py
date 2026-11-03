@@ -10,7 +10,7 @@ import os
 from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, ValidationError
 
-from backend.llm import PLANNER_MODEL, call_llm_json
+from backend.llm import MissingAPIKeyError, PLANNER_MODEL, call_llm_json
 from backend.policy import PUBLIC_ALLOWED_TOOLS
 
 ToolType = Literal["write_file", "read_file", "run_shell", "http_get", "list_files"]
@@ -143,6 +143,8 @@ def generate_plan(goal: str, context: Optional[str] = None, owner_id: Optional[s
             return plan.steps
 
         except (ValidationError, ValueError, PermissionError, json.JSONDecodeError) as e:
+            if isinstance(e, MissingAPIKeyError):
+                raise
             last_err = e
             if attempts <= max_retries:
                 messages.append({

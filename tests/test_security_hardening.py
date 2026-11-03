@@ -178,43 +178,254 @@ def test_h2_dev_flag_refused_with_public_or_personal_mode(monkeypatch):
 
 
 def test_h2_owner_isolation_across_resources(monkeypatch, tmp_path):
-    """User A can never read or access User B's tasks, memories, skills, vault, or approvals."""
+    """User A and User B are strictly isolated across all 8 resources:
+    tasks, memories, skills, vault notes, approvals, audit, egress, and connectors.
+    Includes ID-guessing checks (404) and unauthenticated checks (401).
+    Zero real LLM calls are made.
+    """
+    import uuid
+    from backend.connectors.notes import (
+        CreateNoteArgs,
+        ReadNoteArgs,
+        SearchNotesArgs,
+        execute_create_note,
+        execute_read_note,
+        execute_search_notes,
+        get_owner_vault_dir,
+    )
+    from backend.db import record_llm_call
+    from backend.planner import StepPlan
+    from backend.policy import create_approval
+    from backend.secrets_store import store_connector_credentials
+    from backend.skills import create_skill_from_task
+
     db_file = tmp_path / "isolation_test.db"
+    vault_dir = tmp_path / "vault"
     init_db(str(db_file))
     monkeypatch.setenv("SAHA_MODE", "dev")
     monkeypatch.setenv("SAHA_ALLOW_ANONYMOUS_DEV", "false")
     monkeypatch.setenv("SAHA_DB_PATH", str(db_file))
+    monkeypatch.setenv("SAHA_VAULT_ROOT", str(vault_dir))
     monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)
 
     client = TestClient(app)
 
     token_a = "token_user_a_long_secure_string_000000000001"
     token_b = "token_user_b_long_secure_string_000000000002"
+    owner_a_id = hash_owner_token(token_a)
+    owner_b_id = hash_owner_token(token_b)
     headers_a = {"X-Saha-Owner": token_a}
     headers_b = {"X-Saha-Owner": token_b}
 
-    # User A creates a task
-    t_res = client.post("/tasks", json={"goal": "User A Private Goal"}, headers=headers_a)
-    assert t_res.status_code == 200
-    task_a_id = t_res.json()["task"]["id"]
+    random_id = str(uuid.uuid4())
 
-    # User B cannot read User A's task
-    res_b_task = client.get(f"/tasks/{task_a_id}", headers=headers_b)
-    assert res_b_task.status_code == 404
+    # =========================================================================
+    # 1. TASKS
+    # =========================================================================
+    mock_step_a = StepPlan(
+        idx=1,
+        intent="User A private task step",
+        tool="write_file",
+        args={"path": "private_a.txt", "content_brief": "confidential A"},
+        probe={"expected_file": "private_a.txt"},
+        depends_on=[],
+    )
+    with patch("backend.api.generate_plan", return_value=[mock_step_a]):
+        t_res_a = client.post("/tasks", json={"goal": "User A Private Goal"}, headers=headers_a)
+    assert t_res_a.status_code == 200
+    task_a_id = t_res_a.json()["task"]["id"]
+    step_a_id = t_res_a.json()["steps"][0]["id"]
 
-    # User A creates a memory
-    m_res = client.post("/memories", json={"kind": "fact", "text": "Secret fact A"}, headers=headers_a)
-    assert m_res.status_code == 200
+    mock_step_b = StepPlan(
+        idx=1,
+        intent="User B private task step",
+        tool="write_file",
+        args={"path": "private_b.txt", "content_brief": "confidential B"},
+        probe={"expected_file": "private_b.txt"},
+        depends_on=[],
+    )
+    with patch("backend.api.generate_plan", return_value=[mock_step_b]):
+        t_res_b = client.post("/tasks", json={"goal": "User B Private Goal"}, headers=headers_b)
+    assert t_res_b.status_code == 200
+    task_b_id = t_res_b.json()["task"]["id"]
 
-    # User B lists memories -> empty
-    res_b_mems = client.get("/memories", headers=headers_b)
-    assert res_b_mems.status_code == 200
-    assert len(res_b_mems.json()["memories"]) == 0
+    # B cannot read or modify A's task; A cannot read or modify B's task
+    assert client.get(f"/tasks/{task_a_id}", headers=headers_b).status_code == 404
+    assert client.get(f"/tasks/{task_b_id}", headers=headers_a).status_code == 404
+    assert client.post(f"/tasks/{task_a_id}/run", headers=headers_b).status_code == 404
+    assert client.post(f"/tasks/{task_b_id}/run", headers=headers_a).status_code == 404
+    assert client.post(f"/tasks/{task_a_id}/resume", headers=headers_b).status_code == 404
+    assert client.post(f"/tasks/{task_b_id}/resume", headers=headers_a).status_code == 404
+    assert client.post(f"/tasks/{task_a_id}/sabotage", headers=headers_b).status_code == 404
 
-    # User B lists approvals -> empty
-    res_b_apprs = client.get("/approvals", headers=headers_b)
-    assert res_b_apprs.status_code == 200
-    assert len(res_b_apprs.json()["approvals"]) == 0
+    # Guessed task ID returns 404
+    assert client.get(f"/tasks/{random_id}", headers=headers_a).status_code == 404
+
+    # Lists are isolated
+    tasks_a = [t["id"] for t in client.get("/tasks", headers=headers_a).json().get("tasks", [])]
+    tasks_b = [t["id"] for t in client.get("/tasks", headers=headers_b).json().get("tasks", [])]
+    assert task_a_id in tasks_a and task_b_id not in tasks_a
+    assert task_b_id in tasks_b and task_a_id not in tasks_b
+
+    # =========================================================================
+    # 2. MEMORIES
+    # =========================================================================
+    m_res_a = client.post("/memories", json={"kind": "fact", "text": "Secret fact A"}, headers=headers_a)
+    assert m_res_a.status_code == 200
+    mem_a_id = m_res_a.json()["memory"]["id"]
+
+    m_res_b = client.post("/memories", json={"kind": "fact", "text": "Secret fact B"}, headers=headers_b)
+    assert m_res_b.status_code == 200
+    mem_b_id = m_res_b.json()["memory"]["id"]
+
+    # B cannot delete A's memory; A cannot delete B's memory
+    assert client.delete(f"/memories/{mem_a_id}", headers=headers_b).status_code == 404
+    assert client.delete(f"/memories/{mem_b_id}", headers=headers_a).status_code == 404
+    assert client.delete(f"/memories/{random_id}", headers=headers_a).status_code == 404
+
+    # Lists are isolated
+    mems_a = [m["id"] for m in client.get("/memories", headers=headers_a).json().get("memories", [])]
+    mems_b = [m["id"] for m in client.get("/memories", headers=headers_b).json().get("memories", [])]
+    assert mem_a_id in mems_a and mem_b_id not in mems_a
+    assert mem_b_id in mems_b and mem_a_id not in mems_b
+
+    # =========================================================================
+    # 3. SKILLS
+    # =========================================================================
+    Ledger.mark_step_done(step_a_id, {"path": "private_a.txt"}, db_path=str(db_file))
+    Ledger.mark_step_verified(step_a_id, {"probe": "verified"}, db_path=str(db_file))
+    Ledger.update_task_status(task_a_id, "complete", db_path=str(db_file))
+
+    skill_a = create_skill_from_task(
+        task_id=task_a_id,
+        owner_id=owner_a_id,
+        name="Private Skill A",
+        description="Owner A Skill",
+        db_path=str(db_file),
+    )
+
+    # B cannot view, delete, or run A's skill
+    skills_b = [s["id"] for s in client.get("/skills", headers=headers_b).json().get("skills", [])]
+    assert skill_a.id not in skills_b
+    assert client.delete(f"/skills/{skill_a.id}", headers=headers_b).status_code == 404
+    assert client.post(f"/skills/{skill_a.id}/run", headers=headers_b).status_code == 404
+    assert client.put(f"/skills/{skill_a.id}/schedule", json={"schedule_minutes": 60}, headers=headers_b).status_code == 404
+
+    # Guessed skill ID returns 404
+    assert client.delete(f"/skills/{random_id}", headers=headers_a).status_code == 404
+
+    # =========================================================================
+    # 4. VAULT NOTES
+    # =========================================================================
+    note_args_a = CreateNoteArgs(title="Owner A Secret Note", content="Top secret A personal notes")
+    execute_create_note(note_args_a, credentials={"owner_id": owner_a_id, "db_path": str(db_file)})
+
+    vault_a = get_owner_vault_dir(owner_a_id)
+    vault_b = get_owner_vault_dir(owner_b_id)
+    assert any("secret" in p.name.lower() for p in vault_a.glob("*.md"))
+    assert not any("secret" in p.name.lower() for p in vault_b.glob("*.md"))
+
+    # B cannot read or search A's note
+    with pytest.raises(FileNotFoundError):
+        execute_read_note(ReadNoteArgs(title="Owner A Secret Note"), credentials={"owner_id": owner_b_id, "db_path": str(db_file)})
+
+    search_b = execute_search_notes(SearchNotesArgs(query="secret"), credentials={"owner_id": owner_b_id, "db_path": str(db_file)})
+    assert search_b["count"] == 0
+
+    # Guessed note title raises FileNotFoundError
+    with pytest.raises(FileNotFoundError):
+        execute_read_note(ReadNoteArgs(title=f"nonexistent_{random_id}"), credentials={"owner_id": owner_a_id, "db_path": str(db_file)})
+
+    # =========================================================================
+    # 5. APPROVALS
+    # =========================================================================
+    appr_a_id = create_approval(
+        owner_id=owner_a_id,
+        task_id=task_a_id,
+        step_id=step_a_id,
+        tool="run_shell",
+        args={"cmd": "ls -la"},
+        reason="Manual shell verification",
+        db_path=str(db_file),
+    )
+    apprs_b = [a["id"] for a in client.get("/approvals", headers=headers_b).json().get("approvals", [])]
+    assert appr_a_id not in apprs_b
+
+    # B cannot approve or deny A's approval
+    assert client.post(f"/approvals/{appr_a_id}/approve", headers=headers_b).status_code == 404
+    assert client.post(f"/approvals/{appr_a_id}/deny", headers=headers_b).status_code == 404
+
+    # Guessed approval ID returns 404
+    assert client.post(f"/approvals/{random_id}/approve", headers=headers_a).status_code == 404
+    assert client.post(f"/approvals/{random_id}/deny", headers=headers_a).status_code == 404
+
+    # =========================================================================
+    # 6. AUDIT
+    # =========================================================================
+    log_audit_event(
+        owner_id=owner_a_id,
+        connector="notes",
+        tool="create_note",
+        level="sensitive",
+        args_hash="hash_note_a",
+        db_path=str(db_file),
+    )
+    audit_a = client.get("/audit", headers=headers_a).json().get("audit_events", [])
+    audit_b = client.get("/audit", headers=headers_b).json().get("audit_events", [])
+    assert len(audit_a) >= 1
+    assert len(audit_b) == 0
+
+    # =========================================================================
+    # 7. EGRESS
+    # =========================================================================
+    record_llm_call(
+        model="nvidia/nemotron",
+        latency_ms=15.0,
+        role="planner",
+        provider="nebius",
+        owner_id=owner_a_id,
+        input_chars=150,
+        output_chars=50,
+        db_path=str(db_file),
+    )
+    egress_a = client.get("/egress", headers=headers_a).json().get("egress", [])
+    egress_b = client.get("/egress", headers=headers_b).json().get("egress", [])
+    assert len(egress_a) == 1 and egress_a[0]["input_chars"] == 150
+    assert len(egress_b) == 0
+
+    # =========================================================================
+    # 8. CONNECTORS
+    # =========================================================================
+    from backend.secrets_store import get_connector_credentials, is_connector_configured
+    store_connector_credentials(
+        owner_id=owner_a_id,
+        connector_id="notes",
+        credentials={"api_key": "confidential_api_token"},
+        secret_key=VALID_FERNET_KEY,
+        db_path=str(db_file),
+    )
+    assert is_connector_configured(owner_a_id, "notes", db_path=str(db_file)) is True
+    assert is_connector_configured(owner_b_id, "notes", db_path=str(db_file)) is False
+    assert get_connector_credentials(owner_a_id, "notes", secret_key=VALID_FERNET_KEY, db_path=str(db_file)) == {"api_key": "confidential_api_token"}
+    assert get_connector_credentials(owner_b_id, "notes", secret_key=VALID_FERNET_KEY, db_path=str(db_file)) is None
+
+    # B cannot revoke A's credentials via API
+    assert client.delete("/connectors/notes/credentials", headers=headers_b).json()["status"] == "not_found"
+    # A's credentials remain intact
+    assert is_connector_configured(owner_a_id, "notes", db_path=str(db_file)) is True
+
+    # =========================================================================
+    # UNAUTHENTICATED CALLS (401)
+    # =========================================================================
+    # In public mode or when auth is enforced, requests without header fail with 401
+    monkeypatch.setenv("SAHA_PUBLIC_MODE", "true")
+    assert client.get("/tasks").status_code == 401
+    assert client.get("/memories").status_code == 401
+    assert client.get("/skills").status_code == 401
+    assert client.get("/approvals").status_code == 401
+    assert client.get("/audit").status_code == 401
+    assert client.get("/egress").status_code == 401
+    assert client.get("/connectors").status_code == 401
 
 
 # =========================================================================

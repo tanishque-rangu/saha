@@ -247,3 +247,26 @@ def test_proxy_forwarded_for_ip_rate_limiting_separate_buckets(tmp_path, monkeyp
         finally:
             server.should_exit = True
             t.join(timeout=3.0)
+
+
+def test_missing_model_key_returns_clean_503(client, monkeypatch):
+    """Missing model API key returns clean 503 with generic message (no traces, no key names)."""
+    monkeypatch.setenv("NEBIUS_API_KEY", "")
+    monkeypatch.setenv("SAHA_PLANNER_API_KEY_ENV", "NEBIUS_API_KEY")
+
+    res = client.post("/tasks", json={"goal": "Plan without API key"})
+    assert res.status_code == 503
+    data = res.json()
+    assert "detail" in data
+    assert data["detail"] == "Model service unavailable: API key not configured."
+    # Ensure no internal key names or traces are leaked
+    assert "NEBIUS_API_KEY" not in data["detail"]
+    assert "Traceback" not in data["detail"]
+    assert "planner" not in data["detail"]
+
+    # Verify task was recorded and marked failed
+    tasks_res = client.get("/tasks")
+    assert tasks_res.status_code == 200
+    tasks = tasks_res.json()["tasks"]
+    assert len(tasks) == 1
+    assert tasks[0]["status"] == "failed"

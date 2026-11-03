@@ -85,6 +85,11 @@ DISABLE_THINKING = os.getenv("SAHA_DISABLE_THINKING", "false").lower() in ("true
 TAG_REGEX = re.compile(r"^(goal_id|task_id|step|role|memory|file|probe|skill):[A-Za-z0-9._-]{1,64}$")
 
 
+class MissingAPIKeyError(ValueError):
+    """Raised when an API key is missing, empty, or not configured."""
+    pass
+
+
 @dataclass
 class RoleProviderConfig:
     role: str
@@ -236,10 +241,10 @@ def get_api_key_for_role(config: RoleProviderConfig) -> str:
     """
     key_env = config.api_key_env
     if not key_env:
-        raise ValueError(f"No API key environment variable configured for provider '{config.provider}'.")
+        raise MissingAPIKeyError(f"No API key environment variable configured for provider '{config.provider}'.")
     key = os.getenv(key_env)
     if not key or not key.strip() or key.strip() == "your_key_here":
-        raise ValueError(
+        raise MissingAPIKeyError(
             f"Missing API key for provider '{config.provider}' (role '{config.role}'). "
             f"Environment variable '{key_env}' is not set or empty."
         )

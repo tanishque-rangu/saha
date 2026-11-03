@@ -45,7 +45,14 @@ def run_server(mode: str, port: int, db_path: str, ws_path: str, marker_dir: str
     os.environ["SAHA_WORKSPACE_ROOT"] = ws_path
     os.environ["SAHA_PUBLIC_MODE"] = "true"
     os.environ["SAHA_DEMO_MODE"] = "true"
-    os.environ["NEBIUS_API_KEY"] = ""
+    os.environ.pop("SAHA_ALLOW_REAL_LLM_TESTS", None)
+    os.environ["NEBIUS_API_KEY"] = "invalid-placeholder-key"
+    for k in list(os.environ.keys()):
+        if k.startswith("SAHA_") and k.endswith("_API_KEY_ENV"):
+            tv = os.environ.get(k)
+            if tv:
+                os.environ[tv] = "invalid-placeholder-key"
+            os.environ[k] = "invalid-placeholder-key"
 
     from backend import tools
     from backend.api import app

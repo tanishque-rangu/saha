@@ -53,6 +53,21 @@ def wait_for_marker(marker_file: Path, timeout: float = 12.0) -> bool:
     return False
 
 
+
+def _build_safe_child_env(extra=None):
+    env = os.environ.copy()
+    env.pop("SAHA_ALLOW_REAL_LLM_TESTS", None)
+    env["NEBIUS_API_KEY"] = "invalid-placeholder-key"
+    for k in list(env.keys()):
+        if k.startswith("SAHA_") and k.endswith("_API_KEY_ENV"):
+            tv = env.get(k)
+            if tv:
+                env[tv] = "invalid-placeholder-key"
+            env[k] = "invalid-placeholder-key"
+    if extra:
+        env.update(extra)
+    return env
+
 def test_real_subprocess_interruption_and_recovery_with_trusted_idempotency():
     """Test real OS process termination (proc.kill()) during an external HTTP mutation
     and verify startup recovery in a fresh OS process reuses the stable idempotency key."""
@@ -122,11 +137,11 @@ def test_real_subprocess_interruption_and_recovery_with_trusted_idempotency():
 
         runner_script = PROJECT_ROOT / "scripts" / "subprocess_recovery_runner.py"
 
-        sub_env = os.environ.copy()
-        sub_env["SAHA_DB_PATH"] = str(db_path)
-        sub_env["SAHA_WORKSPACE_ROOT"] = str(ws_path)
-        sub_env["PYTHONPATH"] = str(PROJECT_ROOT)
-        sub_env["NEBIUS_API_KEY"] = ""
+        sub_env = _build_safe_child_env({
+            "SAHA_DB_PATH": str(db_path),
+            "SAHA_WORKSPACE_ROOT": str(ws_path),
+            "PYTHONPATH": str(PROJECT_ROOT),
+        })
 
         # ---------------------------------------------------------------------
         # 1. Spawn Process 1: Executes Step 1 and pauses inside Step 2
@@ -286,11 +301,11 @@ def test_real_subprocess_interruption_with_untrusted_mutation_blocks_safely():
 
         runner_script = PROJECT_ROOT / "scripts" / "subprocess_recovery_runner.py"
 
-        sub_env = os.environ.copy()
-        sub_env["SAHA_DB_PATH"] = str(db_path)
-        sub_env["SAHA_WORKSPACE_ROOT"] = str(ws_path)
-        sub_env["PYTHONPATH"] = str(PROJECT_ROOT)
-        sub_env["NEBIUS_API_KEY"] = ""
+        sub_env = _build_safe_child_env({
+            "SAHA_DB_PATH": str(db_path),
+            "SAHA_WORKSPACE_ROOT": str(ws_path),
+            "PYTHONPATH": str(PROJECT_ROOT),
+        })
 
         # Spawn Process 1
         p1 = subprocess.Popen([

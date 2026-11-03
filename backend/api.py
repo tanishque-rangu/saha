@@ -36,6 +36,7 @@ from backend.db import (
 )
 from backend.executor import is_public_mode, run_task
 from backend.ledger import Ledger
+from backend.llm import MissingAPIKeyError
 from backend.planner import generate_plan
 from backend.policy import (
     PUBLIC_ALLOWED_TOOLS,
@@ -206,6 +207,14 @@ app = FastAPI(
     openapi_url=None if is_public_mode() else "/openapi.json",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(MissingAPIKeyError)
+async def missing_api_key_exception_handler(request: Request, exc: MissingAPIKeyError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Model service unavailable: API key not configured."},
+    )
 
 app.add_middleware(
     CORSMiddleware,
@@ -863,8 +872,21 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
 
     try:
         step_plans = generate_plan(goal, owner_id=owner_id)
+    except MissingAPIKeyError:
+        Ledger.update_task_status(task.id, "failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Model service unavailable: API key not configured.",
+        )
+    except AssertionError:
+        raise
     except Exception as e:
         Ledger.update_task_status(task.id, "failed")
+        if isinstance(e, MissingAPIKeyError) or "missing api key" in str(e).lower():
+            raise HTTPException(
+                status_code=503,
+                detail="Model service unavailable: API key not configured.",
+            )
         msg = "Planning failed. Please try again." if is_public_mode() else f"Planning failed: {e}"
         raise HTTPException(status_code=500, detail=msg)
 
