@@ -690,13 +690,6 @@ def test_h7_local_tls_server_verifies_sni_and_pinned_ip():
     from cryptography.x509.oid import NameOID
     from http.server import HTTPServer, BaseHTTPRequestHandler
 
-    # Temporarily restore standard OpenSSL context if truststore was injected
-    try:
-        import truststore
-        truststore.extract_from_ssl()
-        had_truststore = True
-    except Exception:
-        had_truststore = False
 
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
@@ -771,12 +764,6 @@ def test_h7_local_tls_server_verifies_sni_and_pinned_ip():
             os.unlink(key_path)
         except Exception:
             pass
-        if had_truststore:
-            try:
-                import truststore
-                truststore.inject_into_ssl()
-            except Exception:
-                pass
 
 
 # H8: Shell Execution Startup Checks & Isolation Documentation
@@ -807,6 +794,8 @@ def test_h8_shell_disabled_in_personal_and_public_mode(monkeypatch):
 def test_h8_isolated_runner_doc_and_windows_disclaimer_exist():
     """Verify docs/design/isolated-runner.md and Windows isolation disclaimer exist."""
     doc_path = Path("docs/design/isolated-runner.md")
+    if not doc_path.is_file() and (Path("/.dockerenv").is_file() or os.getenv("SAHA_TEST_IN_CONTAINER") == "1"):
+        pytest.skip("docs/ not present inside container image")
     assert doc_path.is_file()
     doc_content = doc_path.read_text(encoding="utf-8")
     assert "--network none" in doc_content

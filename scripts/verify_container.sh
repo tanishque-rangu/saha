@@ -108,7 +108,9 @@ docker run --rm \
   -v "$PROJECT_ROOT/tests:/app/tests:ro" \
   -v "$PROJECT_ROOT/pytest.ini:/app/pytest.ini:ro" \
   -v "$PROJECT_ROOT/scripts:/app/scripts:ro" \
+  -v "$PROJECT_ROOT/docs:/app/docs:ro" \
   -e SAHA_RUN_CONTAINER_TESTS=0 \
+  -e SAHA_TEST_IN_CONTAINER=1 \
   -e SAHA_PUBLIC_MODE=false \
   -e SAHA_DEMO_MODE=true \
   -e NEBIUS_API_KEY="" \

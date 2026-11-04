@@ -44,12 +44,7 @@ from backend.redaction import redact_messages
 
 logger = logging.getLogger(__name__)
 
-# Safely inject truststore if available to verify SSL against Windows root certificates
-try:
-    import truststore
-    truststore.inject_into_ssl()
-except ImportError:
-    pass
+
 
 # Root directory resolution and strict .env loading
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -285,14 +280,38 @@ _clients: Dict[Tuple[str, str], OpenAI] = {}
 
 
 def get_client_for_config(base_url: str, api_key: str) -> OpenAI:
-    """Return an OpenAI client configured for the specific base_url and API key."""
+    """Return an OpenAI client configured for the specific base_url and API key.
+
+    Uses truststore system certificates only when SAHA_USE_SYSTEM_CERTS=1 or on Windows,
+    without globally injecting truststore into the ssl module.
+    """
     cache_key = (base_url, api_key)
     if cache_key not in _clients:
-        _clients[cache_key] = OpenAI(
-            base_url=base_url,
-            api_key=api_key,
-            timeout=DEFAULT_TIMEOUT,
+        http_client = None
+        use_system_certs = (
+            os.getenv("SAHA_USE_SYSTEM_CERTS", "0") == "1"
+            or sys.platform.startswith("win")
         )
+        if use_system_certs:
+            try:
+                import ssl
+                import truststore
+                import httpx
+                ssl_ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                http_client = httpx.Client(verify=ssl_ctx, timeout=DEFAULT_TIMEOUT)
+            except Exception as e:
+                logger.debug("Failed to initialize truststore SSL context for model client: %s", e)
+                http_client = None
+
+        kwargs: Dict[str, Any] = {
+            "base_url": base_url,
+            "api_key": api_key,
+            "timeout": DEFAULT_TIMEOUT,
+        }
+        if http_client is not None:
+            kwargs["http_client"] = http_client
+
+        _clients[cache_key] = OpenAI(**kwargs)
     return _clients[cache_key]
 
 

@@ -1149,7 +1149,7 @@
                 <div class="text-xs text-amber-200/90 italic pl-1 border-l-2 border-amber-500/40">"${item.explanation}"</div>
                 ${item.task_id ? `
                   <div class="flex justify-end pt-1">
-                    <button onclick="openTaskFromActivity('${item.task_id}')" class="text-xs font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1">
+                    <button data-action="open-task" data-task-id="${escapeHtml(item.task_id)}" class="text-xs font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1">
                       Open Task &rarr;
                     </button>
                   </div>
@@ -1174,7 +1174,7 @@
                 </div>
                 ${item.task_id ? `
                   <div class="flex justify-end pt-1">
-                    <button onclick="openTaskFromActivity('${item.task_id}')" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 flex items-center gap-1">
+                    <button data-action="open-task" data-task-id="${escapeHtml(item.task_id)}" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 flex items-center gap-1">
                       Open Task &rarr;
                     </button>
                   </div>
@@ -1198,7 +1198,7 @@
                 <div class="flex items-center justify-between pt-1 text-xs">
                   <span class="text-gray-400">Status: <strong class="uppercase text-[11px]">${item.status}</strong></span>
                   ${item.task_id ? `
-                    <button onclick="openTaskFromActivity('${item.task_id}')" class="font-semibold text-blue-400 hover:text-blue-300 underline underline-offset-2">
+                    <button data-action="open-task" data-task-id="${escapeHtml(item.task_id)}" class="font-semibold text-blue-400 hover:text-blue-300 underline underline-offset-2">
                       Open Task &rarr;
                     </button>
                   ` : ''}
@@ -1224,7 +1224,7 @@
                     Review Approval &rarr;
                   </button>
                   ${item.task_id ? `
-                    <button onclick="openTaskFromActivity('${item.task_id}')" class="text-xs font-semibold text-gray-400 hover:text-gray-300 underline underline-offset-2">
+                    <button data-action="open-task" data-task-id="${escapeHtml(item.task_id)}" class="text-xs font-semibold text-gray-400 hover:text-gray-300 underline underline-offset-2">
                       Open Task
                     </button>
                   ` : ''}
@@ -1336,7 +1336,7 @@
                 </div>
                 <p class="text-xs text-gray-200 font-sans leading-relaxed break-words">${m.text}</p>
               </div>
-              <button onclick="handleDeleteMemory('${m.id}')" class="text-gray-500 hover:text-rose-400 text-xs px-2 py-1 rounded hover:bg-gray-900 transition flex-shrink-0" title="Delete note">
+              <button data-action="delete-memory" data-memory-id="${escapeHtml(m.id)}" class="text-gray-500 hover:text-rose-400 text-xs px-2 py-1 rounded hover:bg-gray-900 transition flex-shrink-0" title="Delete note">
                 Delete
               </button>
             </div>
@@ -1388,10 +1388,10 @@
             </div>
             <p class="text-xs text-gray-200 font-sans leading-relaxed break-words">${p.text}</p>
             <div class="flex items-center justify-end gap-2 pt-1 border-t border-gray-800/80">
-              <button onclick="handleRejectProposal('${p.id}')" class="px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs font-medium transition">
+              <button data-action="reject-proposal" data-proposal-id="${escapeHtml(p.id)}" class="px-3 py-1 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded text-xs font-medium transition">
                 Reject
               </button>
-              <button onclick="handleApproveProposal('${p.id}')" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-semibold transition">
+              <button data-action="approve-proposal" data-proposal-id="${escapeHtml(p.id)}" class="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-semibold transition">
                 Approve
               </button>
             </div>
@@ -1471,11 +1471,11 @@
                   <p class="text-xs text-gray-400 mt-1">${s.description || 'No description provided.'}</p>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button onclick="handleRunRoutine('${s.id}')" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
+                  <button data-action="run-routine" data-routine-id="${escapeHtml(s.id)}" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-sm">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/></svg>
                     Run Now
                   </button>
-                  <button onclick="handleDeleteRoutine('${s.id}')" class="px-2.5 py-1.5 bg-gray-800 hover:bg-rose-950/80 hover:text-rose-300 text-gray-400 rounded-lg text-xs transition border border-gray-700">
+                  <button data-action="delete-routine" data-routine-id="${escapeHtml(s.id)}" class="px-2.5 py-1.5 bg-gray-800 hover:bg-rose-950/80 hover:text-rose-300 text-gray-400 rounded-lg text-xs transition border border-gray-700">
                     Delete
                   </button>
                 </div>
@@ -1493,7 +1493,7 @@
                 <!-- Schedule Select Control -->
                 <div class="flex items-center gap-2">
                   <label class="text-gray-400 text-xs font-medium whitespace-nowrap">Schedule:</label>
-                  <select onchange="handleUpdateRoutineSchedule('${s.id}', this.value)" class="bg-gray-900 border border-gray-700 text-gray-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-indigo-500">
+                  <select data-action="update-routine-schedule" data-routine-id="${escapeHtml(s.id)}" class="bg-gray-900 border border-gray-700 text-gray-200 text-xs rounded-lg px-2.5 py-1 focus:outline-none focus:border-indigo-500">
                     <option value="" ${!s.schedule_minutes ? 'selected' : ''}>Off</option>
                     <option value="10" ${s.schedule_minutes === 10 ? 'selected' : ''}>Every 10 minutes</option>
                     <option value="15" ${s.schedule_minutes === 15 ? 'selected' : ''}>Every 15 minutes</option>
@@ -1820,7 +1820,7 @@
                 <div class="text-[10px] text-[#5C7065] font-mono">Hash: ${hashPreview} &bull; Last used: ${escapeHtml(lastUsed)}</div>
               </div>
               <div>
-                ${!isCurrent ? `<button onclick="revokeDevice('${escapeHtml(d.token_hash)}')" class="px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 text-[10px] font-medium border border-red-200">Revoke</button>` : ''}
+                ${!isCurrent ? `<button data-action="revoke-device" data-token-hash="${escapeHtml(d.token_hash)}" class="px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 text-[10px] font-medium border border-red-200">Revoke</button>` : ''}
               </div>
             </div>
           `;
@@ -2107,7 +2107,7 @@
             : 'border-[#E5E3DC] bg-white hover:border-[#153426]/40 hover:bg-[#FAF9F5]/50';
 
           return `
-            <div onclick="selectTask('${t.id}')" class="p-3 rounded-xl border ${cardStyle} cursor-pointer transition flex items-start gap-3">
+            <div data-action="select-task" data-task-id="${escapeHtml(t.id)}" class="p-3 rounded-xl border ${cardStyle} cursor-pointer transition flex items-start gap-3">
               ${indicatorIcon}
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-semibold text-[#153426] leading-snug line-clamp-2">${escapeHtml(t.goal)}</div>
@@ -2496,13 +2496,13 @@ async function createTask() {
 
               ${isPending ? `
                 <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-800/80">
-                  <button onclick="handleDenyApproval('${a.id}')" class="px-3 py-1.5 bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs rounded-lg font-medium transition">
+                  <button data-action="deny-approval" data-approval-id="${escapeHtml(a.id)}" class="px-3 py-1.5 bg-rose-950/70 hover:bg-rose-900 border border-rose-800 text-rose-300 text-xs rounded-lg font-medium transition">
                     Deny
                   </button>
-                  <button onclick="handleApproveApproval('${a.id}', false)" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg font-medium transition">
+                  <button data-action="approve-approval-once" data-approval-id="${escapeHtml(a.id)}" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs rounded-lg font-medium transition">
                     Approve Once
                   </button>
-                  <button onclick="handleApproveApproval('${a.id}', true)" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-lg font-semibold transition">
+                  <button data-action="approve-approval-always" data-approval-id="${escapeHtml(a.id)}" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs rounded-lg font-semibold transition">
                     Always Allow (Update Policy)
                   </button>
                 </div>
@@ -2644,6 +2644,86 @@ async function createTask() {
     }
 
     // --- AUTO-POLLING & INITIALIZATION ---
+    
+    // --- DELEGATED EVENT LISTENERS (H9) ---
+    document.addEventListener("click", (e) => {
+      const openTaskBtn = e.target.closest('[data-action="open-task"]');
+      if (openTaskBtn) {
+        const tid = openTaskBtn.getAttribute("data-task-id");
+        if (tid) openTaskFromActivity(tid);
+        return;
+      }
+      const delMemBtn = e.target.closest('[data-action="delete-memory"]');
+      if (delMemBtn) {
+        const mid = delMemBtn.getAttribute("data-memory-id");
+        if (mid) handleDeleteMemory(mid);
+        return;
+      }
+      const rejPropBtn = e.target.closest('[data-action="reject-proposal"]');
+      if (rejPropBtn) {
+        const pid = rejPropBtn.getAttribute("data-proposal-id");
+        if (pid) handleRejectProposal(pid);
+        return;
+      }
+      const appPropBtn = e.target.closest('[data-action="approve-proposal"]');
+      if (appPropBtn) {
+        const pid = appPropBtn.getAttribute("data-proposal-id");
+        if (pid) handleApproveProposal(pid);
+        return;
+      }
+      const runRoutBtn = e.target.closest('[data-action="run-routine"]');
+      if (runRoutBtn) {
+        const sid = runRoutBtn.getAttribute("data-routine-id");
+        if (sid) handleRunRoutine(sid);
+        return;
+      }
+      const delRoutBtn = e.target.closest('[data-action="delete-routine"]');
+      if (delRoutBtn) {
+        const sid = delRoutBtn.getAttribute("data-routine-id");
+        if (sid) handleDeleteRoutine(sid);
+        return;
+      }
+      const revDevBtn = e.target.closest('[data-action="revoke-device"]');
+      if (revDevBtn) {
+        const th = revDevBtn.getAttribute("data-token-hash");
+        if (th) revokeDevice(th);
+        return;
+      }
+      const selTaskEl = e.target.closest('[data-action="select-task"]');
+      if (selTaskEl) {
+        const tid = selTaskEl.getAttribute("data-task-id");
+        if (tid) selectTask(tid);
+        return;
+      }
+      const denyAppBtn = e.target.closest('[data-action="deny-approval"]');
+      if (denyAppBtn) {
+        const aid = denyAppBtn.getAttribute("data-approval-id");
+        if (aid) handleDenyApproval(aid);
+        return;
+      }
+      const appOnceBtn = e.target.closest('[data-action="approve-approval-once"]');
+      if (appOnceBtn) {
+        const aid = appOnceBtn.getAttribute("data-approval-id");
+        if (aid) handleApproveApproval(aid, false);
+        return;
+      }
+      const appAlwaysBtn = e.target.closest('[data-action="approve-approval-always"]');
+      if (appAlwaysBtn) {
+        const aid = appAlwaysBtn.getAttribute("data-approval-id");
+        if (aid) handleApproveApproval(aid, true);
+        return;
+      }
+    });
+
+    document.addEventListener("change", (e) => {
+      const routSchedSelect = e.target.closest('[data-action="update-routine-schedule"]');
+      if (routSchedSelect) {
+        const sid = routSchedSelect.getAttribute("data-routine-id");
+        if (sid) handleUpdateRoutineSchedule(sid, routSchedSelect.value);
+        return;
+      }
+    });
+
     window.addEventListener("DOMContentLoaded", () => {
       checkPairCodeInUrl();
       getOwnerToken();
