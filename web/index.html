@@ -90,6 +90,20 @@
       -ms-overflow-style: none;
       scrollbar-width: none;
     }
+    #sectionNavContainer::-webkit-scrollbar {
+      height: 4px;
+    }
+    #sectionNavContainer::-webkit-scrollbar-track {
+      background: rgba(229, 227, 220, 0.4);
+      border-radius: 9999px;
+    }
+    #sectionNavContainer::-webkit-scrollbar-thumb {
+      background: #B5C5BA;
+      border-radius: 9999px;
+    }
+    #sectionNavContainer::-webkit-scrollbar-thumb:hover {
+      background: #7E9186;
+    }
     .line-through-title {
       text-decoration: line-through;
     }
@@ -103,11 +117,11 @@
       <!-- Left: Logo & Project Brand -->
       <div class="flex items-center gap-3 min-w-0">
         <a href="/" class="flex items-center gap-2.5 group">
-          <div class="w-8 h-8 rounded-lg bg-[#153426] flex items-center justify-center p-1.5 shadow-sm group-hover:bg-[#1E4734] transition">
+          <div class="w-11 h-11 flex items-center justify-center transition">
             <img src="/assets/logo.png" alt="Saha logo" class="w-full h-full object-contain" onerror="this.style.display='none'; document.getElementById('logoFallback').style.display='block';" />
-            <span id="logoFallback" class="hidden font-display font-bold text-white text-base leading-none">S</span>
+            <span id="logoFallback" class="hidden font-display font-bold text-[#153426] text-2xl leading-none">S</span>
           </div>
-          <span class="font-display font-bold text-xl tracking-tight text-[#153426]">Saha</span>
+          <span class="font-display font-bold text-2xl tracking-tight text-[#153426]">Saha</span>
         </a>
 
         <div class="hidden sm:flex items-center gap-2 pl-3 border-l border-[#E5E3DC]">
@@ -172,40 +186,49 @@
     <div class="border-b border-[#E5E3DC] mt-5 mb-3"></div>
 
     <!-- Top-Level Tab Navigation -->
-    <div class="flex items-center justify-between gap-4 overflow-x-auto scrollbar-none pb-1">
-      <nav id="sectionNav" class="flex items-center gap-1 sm:gap-2">
-        <button id="tabTasks" onclick="switchSection('tasks')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-[#153426] text-white shadow-sm">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
-          <span>Tasks</span>
-          <span id="taskCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 text-white font-mono">0</span>
-        </button>
+    <div class="relative w-full">
+      <div id="sectionNavContainer" class="flex items-center justify-between gap-4 overflow-x-auto pb-2 pt-0.5 scroll-smooth touch-pan-x focus:outline-none" style="scrollbar-width: thin; scrollbar-color: #B5C5BA transparent;">
+        <nav id="sectionNav" class="flex items-center gap-1.5 sm:gap-2 flex-nowrap min-w-max pr-8 sm:pr-0">
+          <button id="tabTasks" onclick="switchSection('tasks')" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-[#153426] text-white shadow-sm flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <span>Tasks</span>
+            <span id="taskCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 text-white font-mono">0</span>
+          </button>
 
-        <button id="tabActivity" onclick="switchSection('activity')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          <span>Activity</span>
-          <span id="activityCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
-        </button>
+          <button id="tabActivity" onclick="switchSection('activity')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span>Activity</span>
+            <span id="activityCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+          </button>
 
-        <button id="tabMemory" onclick="switchSection('memory')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
-          <span>Memory</span>
-          <span id="activeMemoriesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
-        </button>
+          <button id="tabMemory" onclick="switchSection('memory')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/></svg>
+            <span>Memory</span>
+            <span id="activeMemoriesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+          </button>
 
-        <button id="tabRoutines" onclick="switchSection('routines')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-          <span>Routines</span>
-          <span id="routinesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
-        </button>
+          <button id="tabRoutines" onclick="switchSection('routines')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+            <span>Routines</span>
+            <span id="routinesCountBadge" class="px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono">0</span>
+          </button>
 
-        <button id="tabPrivacy" onclick="switchSection('privacy')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-          <span>Privacy</span>
-        </button>
-      </nav>
+          <button id="tabPrivacy" onclick="switchSection('privacy')" class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white flex-shrink-0">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+            <span>Privacy</span>
+          </button>
+        </nav>
 
-      <div class="text-[11px] text-[#7E9186] font-medium hidden md:inline">
-        Runtime &bull; Deterministic verification
+        <div class="text-[11px] text-[#7E9186] font-medium hidden md:inline flex-shrink-0">
+          Runtime &bull; Deterministic verification
+        </div>
+      </div>
+
+      <!-- Clear Right-Edge Scroll Cue for Mobile (390px) -->
+      <div id="navScrollCue" class="pointer-events-none absolute right-0 top-0 bottom-2 w-10 bg-gradient-to-l from-[#F5F4EF] via-[#F5F4EF]/85 to-transparent sm:hidden flex items-center justify-end pr-1 transition-opacity duration-200">
+        <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#153426]/10 text-[#153426] shadow-xs" title="Scroll right for more tabs">
+          <svg class="w-3 h-3 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
+        </span>
       </div>
     </div>
   </section>
@@ -335,11 +358,19 @@
           <div class="space-y-3">
             <textarea id="goalInput" rows="3" class="w-full bg-[#FAF9F5] border border-[#E5E3DC] rounded-xl p-3 text-sm text-[#153426] placeholder-[#8C9E94] focus:outline-none focus:border-[#153426] transition font-sans resize-none" placeholder="Enter what you want Saha to execute, verify, and persist..."></textarea>
 
+            <!-- Accessible Validation Error Message for Empty / Blank Submissions -->
+            <div id="goalValidationError" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 flex items-center gap-2" role="alert" aria-live="polite">
+              <svg class="w-4 h-4 text-rose-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+              </svg>
+              <span id="goalValidationMsg">Please enter a task intent or goal before running.</span>
+            </div>
+
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="text-[#7E9186] font-medium">Quick intents:</span>
-                <button type="button" onclick="setGoalChip('Create two small data files with different facts about Hyderabad, combine them into a summary file, and check that https://example.com is reachable.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Hyderabad facts</button>
-                <button type="button" onclick="setGoalChip('Test read file output with deterministic reality probe.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Read file output</button>
+                <button type="button" id="quickIntentHyderabad" onclick="setGoalChip('Create two small data files with different facts about Hyderabad, combine them into a summary file, and check that https://example.com is reachable.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Hyderabad facts</button>
+                <button type="button" id="quickIntentReadFile" onclick="setGoalChip('Test read file output with deterministic reality probe.')" class="px-2.5 py-1 rounded-full bg-[#F5F4EF] hover:bg-[#E8F4ED] text-[#5C7065] hover:text-[#153426] border border-[#E5E3DC] transition">Read file output</button>
               </div>
 
               <button id="createTaskBtn" onclick="createTask()" class="px-5 py-2.5 rounded-xl bg-[#153426] hover:bg-[#1E4734] text-white font-medium text-xs shadow-sm transition flex items-center gap-2 ml-auto">
@@ -996,12 +1027,23 @@
         
         if (s === sectionId) {
           if (tabEl) {
-            tabEl.className = "nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition whitespace-nowrap bg-[#72D6B3]/15 text-[#72D6B3] border border-[#72D6B3]/40 shadow-sm";
+            tabEl.className = "px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-2 bg-[#153426] text-white shadow-sm flex-shrink-0";
+            const badge = tabEl.querySelector("span[id$='Badge']");
+            if (badge) {
+              badge.className = "px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 text-white font-mono";
+            }
+            try {
+              tabEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+            } catch (_) {}
           }
           if (viewEl) viewEl.classList.remove("hidden");
         } else {
           if (tabEl) {
-            tabEl.className = "nav-tab flex-1 lg:flex-initial flex items-center justify-center lg:justify-start gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition whitespace-nowrap text-[#95A7A0] hover:text-[#F2F5F2] hover:bg-[#19221F] border border-transparent";
+            tabEl.className = "px-3.5 py-1.5 rounded-lg text-xs font-medium transition flex items-center gap-2 text-[#5C7065] hover:text-[#153426] hover:bg-white flex-shrink-0";
+            const badge = tabEl.querySelector("span[id$='Badge']");
+            if (badge) {
+              badge.className = "px-1.5 py-0.2 rounded-full text-[10px] bg-[#E8F4ED] text-[#2E7D52] font-mono";
+            }
           }
           if (viewEl) viewEl.classList.add("hidden");
         }
@@ -1726,14 +1768,36 @@
       2: "Create an architectural principles file notes.txt, read its content back, and verify its sha256 checksum."
     };
 
-    function setGoalChip(btn) {
-      const text = btn.innerText.trim();
-      if (text.includes("Hyderabad")) {
-        document.getElementById("goalInput").value = chipGoals[0];
-      } else if (text.includes("diagnostic")) {
-        document.getElementById("goalInput").value = chipGoals[1];
-      } else {
-        document.getElementById("goalInput").value = chipGoals[2];
+    function setGoalChip(val) {
+      let targetText = "";
+      if (typeof val === "string") {
+        targetText = val;
+      } else if (val && val.dataset && val.dataset.goal) {
+        targetText = val.dataset.goal;
+      } else if (val && typeof val.innerText === "string") {
+        const text = val.innerText.trim();
+        if (text.includes("Hyderabad")) {
+          targetText = chipGoals[0];
+        } else if (text.includes("diagnostic")) {
+          targetText = chipGoals[1];
+        } else if (text.includes("Read file") || text.includes("reality probe")) {
+          targetText = "Test read file output with deterministic reality probe.";
+        } else {
+          targetText = chipGoals[2];
+        }
+      }
+      if (!targetText) {
+        targetText = chipGoals[0];
+      }
+      const goalEl = document.getElementById("goalInput");
+      if (goalEl) {
+        goalEl.value = targetText;
+        if (typeof clearGoalInputError === "function") {
+          clearGoalInputError();
+        }
+        goalEl.dispatchEvent(new Event("input", { bubbles: true }));
+        goalEl.dispatchEvent(new Event("change", { bubbles: true }));
+        goalEl.focus();
       }
     }
 
@@ -2324,14 +2388,47 @@
         console.error("Failed to load task detail:", err);
       }
     }
-async function createTask() {
+    function showGoalInputError(msg) {
+      const errEl = document.getElementById("goalValidationError");
+      const msgEl = document.getElementById("goalValidationMsg");
       const input = document.getElementById("goalInput");
-      const goal = input.value.trim();
-      if (!goal) return;
+      if (msgEl && msg) msgEl.textContent = msg;
+      if (errEl) errEl.classList.remove("hidden");
+      if (input) {
+        input.classList.add("border-rose-400", "ring-2", "ring-rose-200");
+        input.classList.remove("border-[#E5E3DC]");
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "goalValidationError");
+        input.focus();
+      }
+    }
+
+    function clearGoalInputError() {
+      const errEl = document.getElementById("goalValidationError");
+      const input = document.getElementById("goalInput");
+      if (errEl) errEl.classList.add("hidden");
+      if (input) {
+        input.classList.remove("border-rose-400", "ring-2", "ring-rose-200");
+        input.classList.add("border-[#E5E3DC]");
+        input.removeAttribute("aria-invalid");
+        input.removeAttribute("aria-describedby");
+      }
+    }
+
+    async function createTask() {
+      const input = document.getElementById("goalInput");
+      const goal = input ? input.value.trim() : "";
+      if (!goal) {
+        showGoalInputError("Please enter a task intent or goal before running.");
+        return;
+      }
+      clearGoalInputError();
 
       const btn = document.getElementById("createTaskBtn");
-      btn.disabled = true;
-      btn.innerHTML = `<span class="animate-spin inline-block mr-1">&bull;</span> Planning...`;
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="animate-spin inline-block mr-1">&bull;</span> Planning...`;
+      }
 
       try {
         const res = await sahaFetch("/tasks", {
@@ -2340,19 +2437,22 @@ async function createTask() {
           body: JSON.stringify({ goal })
         });
         if (!res.ok) {
-          const err = await res.json();
+          const err = await res.json().catch(() => ({}));
           alert("Planning error: " + (err.detail || "Unable to plan task"));
           return;
         }
         const data = await res.json();
         input.value = "";
+        clearGoalInputError();
         await loadTasks();
         selectTask(data.id);
       } catch (e) {
         alert("Failed to submit task: " + e);
       } finally {
-        btn.disabled = false;
-        btn.innerHTML = `<span>Plan Task</span><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>`;
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg><span>Run with Continuous Verification</span>`;
+        }
       }
     }
 
@@ -2724,7 +2824,37 @@ async function createTask() {
       }
     });
 
+    function initNavScrollCue() {
+      const container = document.getElementById("sectionNavContainer");
+      const cue = document.getElementById("navScrollCue");
+      if (!container || !cue) return;
+      const updateCue = () => {
+        const canScrollRight = container.scrollWidth - container.clientWidth - container.scrollLeft > 12;
+        if (canScrollRight) {
+          cue.classList.remove("opacity-0");
+          cue.classList.add("opacity-100");
+        } else {
+          cue.classList.remove("opacity-100");
+          cue.classList.add("opacity-0");
+        }
+      };
+      container.addEventListener("scroll", updateCue, { passive: true });
+      window.addEventListener("resize", updateCue);
+      updateCue();
+    }
+
     window.addEventListener("DOMContentLoaded", () => {
+      initNavScrollCue();
+
+      const goalInput = document.getElementById("goalInput");
+      if (goalInput) {
+        goalInput.addEventListener("input", () => {
+          if (goalInput.value.trim().length > 0) {
+            clearGoalInputError();
+          }
+        });
+      }
+
       checkPairCodeInUrl();
       getOwnerToken();
       checkHealth();
