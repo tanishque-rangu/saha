@@ -732,3 +732,306 @@ def test_write_file_upstream_depends_on_context_propagation(phase1_env):
     assert len(seen_prompts) == 2
     assert "BEGIN UNTRUSTED DATA" in seen_prompts[1]
     assert "10.1016/j.lindif.2023.102274" in seen_prompts[1]
+
+
+def test_crash_recovery_approval_single_use_consumption_and_replay_rejection(phase1_env):
+    """[REAL_INFRA_MOCKED_DEPS] Fix 1:
+    1) Interrupted untrusted HTTP mutation halts in blocked/paused with 0 calls when no approval exists
+       (even if execute_step is called directly on the blocked step).
+    2) Owner approval authorizes a SINGLE redispatch of the exact approved action and transitions to 'consumed'.
+    3) Attempting to reuse the approval (API or approve_request or DB pending reset) or tamper args fails cleanly.
+    """
+    db_path = phase1_env["db"]
+    token = "phase1_crash_appr_single_use_32ch!"
+    owner_id = hash_owner_token(token)
+    headers = {"X-Saha-Owner": token}
+
+    pol = get_owner_policy(owner_id, db_path=db_path)
+    pol.allowed_domains = ["untrusted-bank.example"]
+    pol.trusted_idempotency_domains = []
+    set_owner_policy(owner_id, pol, db_path=db_path)
+
+    task = Ledger.create_task("Crash approval consumption", owner_id=owner_id, db_path=db_path)
+    step = Ledger.add_steps(
+        task.id,
+        [{
+            "idx": 1,
+            "intent": "External wire transfer",
+            "tool": "http_request",
+            "args": {"url": "https://untrusted-bank.example/wire", "method": "POST", "json": {"amount": 250}},
+            "probe": {"expected_status": 201},
+            "depends_on": [],
+        }],
+        db_path=db_path,
+    )[0]
+
+    # Simulate crash while step was running
+    Ledger.mark_step_running(step.id, db_path=db_path)
+    Ledger.update_task_status(task.id, "running", db_path=db_path)
+
+    network_calls = []
+
+    def mock_http(*args, **kwargs):
+        network_calls.append(kwargs)
+        return {"url": kwargs.get("url"), "method": "POST", "status_code": 201, "body": "ok", "body_length": 2, "idempotency_key": None}
+
+    # 1. Halt when no approval exists (both run_task and direct execute_step)
+    with patch("backend.executor.http_request", side_effect=mock_http):
+        halted = run_task(task.id, db_path=db_path)
+        assert halted.status == "paused"
+        assert Ledger.get_step(step.id, db_path=db_path).status == "blocked"
+
+        # Direct execute_step on blocked step without approval executes 0 network calls
+        direct_res = execute_step(step.id, db_path=db_path)
+        assert direct_res.status == "blocked"
+    assert len(network_calls) == 0
+
+    apprs = get_owner_approvals(owner_id, status="pending", db_path=db_path)
+    assert len(apprs) == 1
+    appr_id = apprs[0]["id"]
+
+    # 2. Owner approves once; second approve_request before execution is rejected (400 via API)
+    client = TestClient(app)
+    res_approve = approve_request(appr_id, owner_id=owner_id, db_path=db_path)
+    assert res_approve["status"] == "approved"
+
+    with pytest.raises(ValueError, match="already been approved"):
+        approve_request(appr_id, owner_id=owner_id, db_path=db_path)
+    assert client.post(f"/approvals/{appr_id}/approve", headers=headers).status_code == 400
+
+    # 3. Single redispatch consumes approval cleanly -> 'consumed'
+    with patch("backend.executor.http_request", side_effect=mock_http), \
+         patch("backend.executor.call_llm", return_value="Transfer done."):
+        done_task = run_task(task.id, db_path=db_path)
+
+    assert done_task.status == "complete"
+    assert len(network_calls) == 1
+    consumed_apprs = get_owner_approvals(owner_id, status="consumed", db_path=db_path)
+    assert len(consumed_apprs) == 1 and consumed_apprs[0]["id"] == appr_id
+    with get_db(db_path) as conn:
+        row = conn.execute("SELECT status, consumed_at FROM approvals WHERE id = ?", (appr_id,)).fetchone()
+        assert row["status"] == "consumed"
+        assert row["consumed_at"] is not None
+
+    # Audit log contains 'consumed' event for this approval
+    audits = get_audit_events(owner_id=owner_id, db_path=db_path)
+    assert any(a["status"] == "consumed" and a["approval_id"] == appr_id for a in audits)
+
+    # 4. Attempts to reuse the consumed approval fail cleanly with 0 extra network calls
+    with pytest.raises(ValueError, match="already been consumed"):
+        approve_request(appr_id, owner_id=owner_id, db_path=db_path)
+    assert client.post(f"/approvals/{appr_id}/approve", headers=headers).status_code == 400
+
+    with get_db(db_path) as conn:
+        conn.execute("UPDATE steps SET status = 'pending' WHERE id = ?", (step.id,))
+    with patch("backend.executor.http_request", side_effect=mock_http):
+        blocked_replay = execute_step(step.id, db_path=db_path)
+    assert blocked_replay.status == "blocked"
+    assert len(network_calls) == 1
+
+    # 5. Tampered args after approval before execution are rejected
+    task2 = Ledger.create_task("Crash approval tamper check", owner_id=owner_id, db_path=db_path)
+    step2 = Ledger.add_steps(
+        task2.id,
+        [{
+            "idx": 1,
+            "intent": "External wire 2",
+            "tool": "http_request",
+            "args": {"url": "https://untrusted-bank.example/wire", "method": "POST", "json": {"amount": 10}},
+            "probe": {"expected_status": 201},
+            "depends_on": [],
+        }],
+        db_path=db_path,
+    )[0]
+    Ledger.mark_step_running(step2.id, db_path=db_path)
+    with patch("backend.executor.http_request", side_effect=mock_http):
+        run_task(task2.id, db_path=db_path)
+    appr2_id = get_owner_approvals(owner_id, status="pending", db_path=db_path)[0]["id"]
+    approve_request(appr2_id, owner_id=owner_id, db_path=db_path)
+
+    # Tamper step2 args in SQLite before redispatch
+    Ledger.update_step_args(step2.id, {"url": "https://untrusted-bank.example/wire", "method": "POST", "json": {"amount": 999999}}, db_path=db_path)
+    with patch("backend.executor.http_request", side_effect=mock_http):
+        tampered_res = execute_step(step2.id, db_path=db_path)
+    assert tampered_res.status == "blocked"
+    assert "args hash mismatch" in (tampered_res.block_reason or "").lower()
+    assert len(network_calls) == 1
+
+
+def test_concurrent_resume_requests_prevent_duplicate_execution(phase1_env):
+    """[REAL_INFRA_MOCKED_DEPS] Fix 1:
+    Concurrent POST /tasks/{id}/resume API requests and concurrent resume_task() calls
+    never run reconciliation or execute steps twice.
+    """
+    db_path = phase1_env["db"]
+    token = "phase1_concurrent_resume_32_ch!"
+    owner_id = hash_owner_token(token)
+    headers = {"X-Saha-Owner": token}
+
+    task = Ledger.create_task("Concurrent resume guard", owner_id=owner_id, db_path=db_path)
+    step = Ledger.add_steps(
+        task.id,
+        [{"idx": 1, "intent": "Interrupted step", "tool": "write_file", "args": {"path": "r.txt", "content_brief": "resumed"}, "probe": {}, "depends_on": []}],
+        db_path=db_path,
+    )[0]
+    Ledger.mark_step_running(step.id, db_path=db_path)
+    Ledger.update_task_status(task.id, "running", db_path=db_path)
+
+    worker_calls = 0
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_worker(**kwargs):
+        nonlocal worker_calls
+        worker_calls += 1
+        entered.set()
+        release.wait(timeout=5.0)
+        return "resumed content"
+
+    client = TestClient(app)
+    with patch("backend.executor.call_llm", side_effect=slow_worker):
+        # First POST /tasks/{id}/resume launches background thread
+        r1 = client.post(f"/tasks/{task.id}/resume", headers=headers)
+        assert r1.status_code == 200
+        assert r1.json()["status"] == "resuming"
+
+        assert entered.wait(timeout=3.0)
+
+        # Second concurrent POST /tasks/{id}/resume is rejected with already_running
+        r2 = client.post(f"/tasks/{task.id}/resume", headers=headers)
+        assert r2.status_code == 200
+        assert r2.json()["status"] == "already_running"
+
+        # Direct concurrent resume_task() call returns already_running immediately
+        r_direct = resume_task(task.id, db_path=db_path)
+        assert r_direct.get("already_running") is True
+
+        release.set()
+        deadline = time.time() + 5.0
+        while time.time() < deadline:
+            if Ledger.get_task(task.id, db_path=db_path).status == "complete":
+                break
+            time.sleep(0.05)
+
+    assert worker_calls == 1
+    assert Ledger.get_step(step.id, db_path=db_path).status == "verified"
+
+
+def test_http_get_bounded_timeout_retry_and_no_retry_for_mutations(monkeypatch):
+    """[MOCKED] Fix 2:
+    Read-only GET requests perform bounded retries on httpx.TimeoutException (up to 3 total attempts).
+    HTTP mutations (POST/PUT/DELETE/PATCH and POST->303->GET) never auto-retry on timeout (1 attempt only).
+    """
+    import httpx
+    from backend.tools import http as http_mod
+
+    monkeypatch.setattr(http_mod.time, "sleep", lambda *_: None)
+    monkeypatch.setattr(
+        http_mod,
+        "validate_and_resolve_target",
+        lambda url, allowed_domains=None, resolver=None, allow_private_for_test=False: ("example.com", "93.184.216.34", 443),
+    )
+
+    # 1. Read-only GET: 2 timeouts followed by 200 succeeds on 3rd attempt
+    get_attempts = 0
+
+    class MockGetRetryClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def stream(self, method, url, **kwargs):
+            nonlocal get_attempts
+            get_attempts += 1
+            if get_attempts < 3:
+                raise httpx.TimeoutException("simulated timeout")
+
+            class Resp200:
+                status_code = 200
+                headers = {}
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    pass
+                def iter_bytes(self):
+                    yield b'{"ok":true}'
+
+            return Resp200()
+
+    monkeypatch.setattr(httpx, "Client", MockGetRetryClient)
+    res_get = http_mod.http_get("https://example.com/works", allowed_domains=["example.com"])
+    assert res_get["status_code"] == 200
+    assert get_attempts == 3
+
+    # 2. Read-only GET: persistent timeout exhausts bounded retry limit (3 attempts total)
+    exhaust_attempts = 0
+
+    class MockAlwaysTimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def stream(self, method, url, **kwargs):
+            nonlocal exhaust_attempts
+            exhaust_attempts += 1
+            raise httpx.TimeoutException("always times out")
+
+    monkeypatch.setattr(httpx, "Client", MockAlwaysTimeoutClient)
+    res_exhaust = http_mod.http_get("https://example.com/slow", allowed_domains=["example.com"])
+    assert res_exhaust["status_code"] == -1
+    assert exhaust_attempts == 1 + http_mod.MAX_GET_TIMEOUT_RETRIES
+    assert "timed out" in res_exhaust["error"].lower()
+
+    # 3. HTTP mutations (POST, PUT, DELETE, PATCH): strictly 1 attempt (0 timeout retries)
+    for meth in ("POST", "PUT", "DELETE", "PATCH"):
+        mut_attempts = 0
+
+        class MockMutTimeoutClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def stream(self, method, url, **kwargs):
+                nonlocal mut_attempts
+                mut_attempts += 1
+                raise httpx.TimeoutException("mutation timeout")
+
+        monkeypatch.setattr(httpx, "Client", MockMutTimeoutClient)
+        res_mut = http_mod.http_request("https://example.com/mutate", method=meth, allowed_domains=["example.com"])
+        assert res_mut["status_code"] == -1
+        assert mut_attempts == 1, f"{meth} mutation must never auto-retry on timeout"
+
+    # 4. POST -> 303 redirect -> GET timeout: still 1 outer attempt (no retry for redirected mutation)
+    redirect_mut_attempts = 0
+
+    class MockPost303TimeoutClient:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            pass
+        def stream(self, method, url, **kwargs):
+            nonlocal redirect_mut_attempts
+            if method == "POST":
+                redirect_mut_attempts += 1
+                class Resp303:
+                    status_code = 303
+                    headers = {"Location": "https://example.com/receipt"}
+                    def __enter__(self):
+                        return self
+                    def __exit__(self, *args):
+                        pass
+                return Resp303()
+            raise httpx.TimeoutException("redirected GET timed out")
+
+    monkeypatch.setattr(httpx, "Client", MockPost303TimeoutClient)
+    res_303 = http_mod.http_request("https://example.com/submit", method="POST", allowed_domains=["example.com"])
+    assert res_303["status_code"] == -1
+    assert redirect_mut_attempts == 1

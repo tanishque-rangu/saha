@@ -27,7 +27,8 @@ from backend.verifiers import verify_step
 MAX_CONCURRENT_TASKS = 2
 
 _ACTIVE_EXECUTION_LOCK = threading.Lock()
-_ACTIVE_TASK_KEYS: set[Tuple[str, str]] = set()
+_ACTIVE_TASK_THREADS: Dict[Tuple[str, str], int] = {}
+_PENDING_LAUNCH_KEYS: set[Tuple[str, str]] = set()
 
 
 def _task_exec_key(task_id: str, db_path: Optional[str] = None) -> Tuple[str, str]:
@@ -38,7 +39,63 @@ def _task_exec_key(task_id: str, db_path: Optional[str] = None) -> Tuple[str, st
 def is_task_actively_running(task_id: str, db_path: Optional[str] = None) -> bool:
     key = _task_exec_key(task_id, db_path)
     with _ACTIVE_EXECUTION_LOCK:
-        return key in _ACTIVE_TASK_KEYS
+        return key in _ACTIVE_TASK_THREADS or key in _PENDING_LAUNCH_KEYS
+
+
+def acquire_task_execution(task_id: str, db_path: Optional[str] = None) -> Tuple[bool, bool]:
+    """Acquire execution ownership for (task_id, db_path).
+
+    Returns (acquired, is_reentrant). Same-thread re-entry (e.g. resume_task -> run_task)
+    is permitted; concurrent threads return (False, False).
+    """
+    key = _task_exec_key(task_id, db_path)
+    tid = threading.get_ident()
+    with _ACTIVE_EXECUTION_LOCK:
+        if key in _ACTIVE_TASK_THREADS:
+            if _ACTIVE_TASK_THREADS[key] == tid:
+                return True, True
+            return False, False
+        if key in _PENDING_LAUNCH_KEYS:
+            return False, False
+        _ACTIVE_TASK_THREADS[key] = tid
+        return True, False
+
+
+def release_task_execution(task_id: str, db_path: Optional[str] = None, is_reentrant: bool = False) -> None:
+    if is_reentrant:
+        return
+    key = _task_exec_key(task_id, db_path)
+    with _ACTIVE_EXECUTION_LOCK:
+        _ACTIVE_TASK_THREADS.pop(key, None)
+
+
+def launch_task_background(target_fn, task_id: str, db_path: Optional[str] = None) -> bool:
+    """Atomically reserve (task_id, db_path), mark task running, and launch target_fn in a daemon thread."""
+    key = _task_exec_key(task_id, db_path)
+    with _ACTIVE_EXECUTION_LOCK:
+        if key in _ACTIVE_TASK_THREADS or key in _PENDING_LAUNCH_KEYS:
+            return False
+        _PENDING_LAUNCH_KEYS.add(key)
+
+    def _runner():
+        tid = threading.get_ident()
+        with _ACTIVE_EXECUTION_LOCK:
+            _PENDING_LAUNCH_KEYS.discard(key)
+            _ACTIVE_TASK_THREADS[key] = tid
+        try:
+            target_fn(task_id, db_path)
+        finally:
+            with _ACTIVE_EXECUTION_LOCK:
+                _ACTIVE_TASK_THREADS.pop(key, None)
+
+    try:
+        Ledger.update_task_status(task_id, "running", db_path=db_path)
+        threading.Thread(target=_runner, daemon=True).start()
+        return True
+    except Exception:
+        with _ACTIVE_EXECUTION_LOCK:
+            _PENDING_LAUNCH_KEYS.discard(key)
+        raise
 
 
 def _gather_dependency_context(step: Step, task_id: str, owner_id: str, db_path: Optional[str] = None) -> str:
@@ -183,9 +240,10 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
         )
         return Ledger.mark_step_blocked(step.id, reason=reason_msg, db_path=db_path)
 
-    elif decision == PolicyDecision.NEEDS_APPROVAL:
-        # Check if an explicit owner approval exists, is not expired, and matches args hash (H5)
+    else:
+        # Check for an existing approval (covers both NEEDS_APPROVAL and crash-recovery ALLOW steps)
         from backend.policy import compute_args_hash, is_approval_expired
+        from backend.db import utc_now_iso, log_audit_event, is_task_tainted
         with get_db(db_path) as conn:
             app_row = conn.execute(
                 """
@@ -195,43 +253,68 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
                 """,
                 (owner_id, task_id, step.id, step.tool),
             ).fetchone()
+            latest_app = conn.execute(
+                """
+                SELECT id, status FROM approvals
+                WHERE owner_id = ? AND task_id = ? AND step_id = ? AND tool = ?
+                ORDER BY created_at DESC LIMIT 1
+                """,
+                (owner_id, task_id, step.id, step.tool),
+            ).fetchone()
 
         if app_row:
             if is_approval_expired(app_row["created_at"]):
                 with get_db(db_path) as conn:
                     conn.execute("UPDATE approvals SET status = 'expired' WHERE id = ?", (app_row["id"],))
-            else:
-                current_hash = compute_args_hash(args)
-                if not app_row["args_hash"] or app_row["args_hash"] == current_hash:
-                    # Single-use consumption (H5)
-                    from backend.db import utc_now_iso, log_audit_event, is_task_tainted
-                    consumed_time = utc_now_iso()
-                    with get_db(db_path) as conn:
-                        conn.execute(
-                            "UPDATE approvals SET status = 'consumed', consumed_at = ? WHERE id = ?",
-                            (consumed_time, app_row["id"]),
-                        )
-                    allowed = True
-                    approval_id_used = app_row["id"]
-                    cid = step.tool.split(":")[1] if step.tool.startswith("connector:") else "core"
-                    tname = step.tool.split(":")[2] if step.tool.startswith("connector:") else step.tool
-                    log_audit_event(
-                        owner_id=owner_id,
-                        connector=cid,
-                        tool=tname,
-                        level="approval",
-                        args_hash=current_hash,
-                        approval_id=approval_id_used,
-                        probe_result="Approval consumed for execution",
-                        tainted=is_task_tainted(task_id, db_path=db_path),
-                        status="consumed",
-                        db_path=db_path,
-                    )
-
-        if not allowed:
+                return Ledger.mark_step_blocked(step.id, reason="Approval has expired (24h limit).", db_path=db_path)
+            current_hash = compute_args_hash(args)
+            if app_row["args_hash"] and app_row["args_hash"] != current_hash:
+                return Ledger.mark_step_blocked(
+                    step.id,
+                    reason="Approval rejected: args hash mismatch.",
+                    db_path=db_path,
+                )
+            consumed_time = utc_now_iso()
+            with get_db(db_path) as conn:
+                cur = conn.execute(
+                    "UPDATE approvals SET status = 'consumed', consumed_at = ? WHERE id = ? AND status = 'approved'",
+                    (consumed_time, app_row["id"]),
+                )
+                consumed_ok = cur.rowcount == 1
+            if not consumed_ok:
+                return Ledger.mark_step_blocked(
+                    step.id,
+                    reason="Approval has already been consumed.",
+                    db_path=db_path,
+                )
+            allowed = True
+            approval_id_used = app_row["id"]
+            cid = step.tool.split(":")[1] if step.tool.startswith("connector:") else "core"
+            tname = step.tool.split(":")[2] if step.tool.startswith("connector:") else step.tool
+            log_audit_event(
+                owner_id=owner_id,
+                connector=cid,
+                tool=tname,
+                level="approval",
+                args_hash=current_hash,
+                approval_id=approval_id_used,
+                probe_result="Approval consumed for execution",
+                tainted=is_task_tainted(task_id, db_path=db_path),
+                status="consumed",
+                db_path=db_path,
+            )
+        elif step.status == "blocked":
+            # Pre-blocked step (e.g. crash-recovery ambiguous mutation) cannot execute without approval
+            return step
+        elif decision == PolicyDecision.ALLOW and latest_app and latest_app["status"] in ("consumed", "denied", "expired", "pending"):
+            # Prevent re-dispatching a step whose approval was already consumed, denied, expired, or still pending
+            return Ledger.mark_step_blocked(
+                step.id,
+                reason=f"Execution halted: existing approval status is '{latest_app['status']}' (new approval required).",
+                db_path=db_path,
+            )
+        elif decision == PolicyDecision.NEEDS_APPROVAL:
             reason_msg = block_reason or "Blocked by owner policy"
-            from backend.db import is_task_tainted, log_audit_event
-            from backend.policy import compute_args_hash
             is_tainted = is_task_tainted(task_id, db_path=db_path)
             preview_str = None
             if step.tool.startswith("connector:"):
@@ -275,9 +358,8 @@ def execute_step(step_id: str, db_path: Optional[str] = None) -> Step:
                 db_path=db_path,
             )
             return Ledger.mark_step_blocked(step.id, reason=reason_msg, db_path=db_path)
-
-    else:
-        allowed = True
+        else:
+            allowed = True
 
     # RULE 1: Log running BEFORE executing
     step = Ledger.mark_step_running(step_id, db_path=db_path)
@@ -584,11 +666,9 @@ def run_task(task_id: str, db_path: Optional[str] = None) -> Task:
     if not task:
         raise ValueError(f"Task {task_id} not found")
 
-    exec_key = _task_exec_key(task_id, db_path)
-    with _ACTIVE_EXECUTION_LOCK:
-        if exec_key in _ACTIVE_TASK_KEYS:
-            return task
-        _ACTIVE_TASK_KEYS.add(exec_key)
+    acquired, is_reentrant = acquire_task_execution(task_id, db_path)
+    if not acquired:
+        return task
 
     try:
         # Step A: Recover any interrupted/ambiguous steps from previous crashes
@@ -647,7 +727,6 @@ def run_task(task_id: str, db_path: Optional[str] = None) -> Task:
         Ledger.update_task_status(task_id, "failed", db_path=db_path)
         raise
     finally:
-        with _ACTIVE_EXECUTION_LOCK:
-            _ACTIVE_TASK_KEYS.discard(exec_key)
+        release_task_execution(task_id, db_path, is_reentrant=is_reentrant)
 
     return Ledger.get_task(task_id, db_path=db_path)

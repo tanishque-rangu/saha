@@ -15,7 +15,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.executor import run_task
+from backend.executor import acquire_task_execution, release_task_execution, run_task
 from backend.ledger import Ledger, Step, Task
 from backend.llm import FAST_MODEL, call_llm
 from backend.planner import replan_drift
@@ -165,6 +165,23 @@ def resume_task(task_id: str, db_path: Optional[str] = None) -> Dict[str, Any]:
     if not task:
         raise ValueError(f"Task {task_id} not found")
 
+    acquired, is_reentrant = acquire_task_execution(task_id, db_path)
+    if not acquired:
+        return {
+            "task": task.to_dict(),
+            "already_running": True,
+            "drift_detected": False,
+            "replanned": False,
+            "message": "Task is already running or resuming.",
+        }
+
+    try:
+        return _resume_task_locked(task_id, task, db_path=db_path)
+    finally:
+        release_task_execution(task_id, db_path, is_reentrant=is_reentrant)
+
+
+def _resume_task_locked(task_id: str, task: Task, db_path: Optional[str] = None) -> Dict[str, Any]:
     # Step 0: Recover any interrupted/ambiguous steps from previous crashes
     Ledger.recover_task_interrupted_steps(task_id, db_path=db_path)
 

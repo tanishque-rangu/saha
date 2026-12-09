@@ -34,7 +34,7 @@ from backend.db import (
     revoke_owner_token,
     rotate_owner_token,
 )
-from backend.executor import is_public_mode, is_task_actively_running, run_task
+from backend.executor import is_public_mode, is_task_actively_running, launch_task_background, run_task
 from backend.ledger import Ledger
 from backend.llm import MissingAPIKeyError
 from backend.planner import generate_plan
@@ -802,7 +802,8 @@ def approve_step(approval_id: str, request: Request, body: Optional[ApproveActio
         res = approve_request(approval_id, owner_id=owner_id, always_allow=always_allow)
     except ValueError as e:
         err_msg = str(e)
-        if "forbidden" in err_msg.lower() or "cannot be approved" in err_msg.lower():
+        lower_err = err_msg.lower()
+        if any(tok in lower_err for tok in ("forbidden", "cannot be approved", "already been", "expired", "rejected", "denied")):
             raise HTTPException(status_code=400, detail=err_msg)
         raise HTTPException(status_code=404, detail="Approval not found")
 
@@ -810,11 +811,8 @@ def approve_step(approval_id: str, request: Request, body: Optional[ApproveActio
     if task_id:
         task = Ledger.get_task(task_id, owner_id=owner_id)
         if task:
-            # Guard against double-start
-            if task.status != "running":
-                Ledger.update_task_status(task_id, "running")
-                db_path = str(get_db_path())
-                threading.Thread(target=run_task, args=(task_id, db_path), daemon=True).start()
+            db_path = str(get_db_path())
+            if task.status != "running" and launch_task_background(run_task, task_id, db_path):
                 res["task_status"] = "running"
             else:
                 res["task_status"] = "already_running"
@@ -1004,10 +1002,8 @@ def run_task_endpoint(task_id: str, request: Request, background_tasks: Backgrou
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
-    if is_task_actively_running(task_id, db_path):
+    if not launch_task_background(run_task, task_id, db_path):
         return {"status": "already_running", "task_id": task_id}
-    Ledger.update_task_status(task_id, "running")
-    threading.Thread(target=run_task, args=(task_id, db_path), daemon=True).start()
     return {"status": "running", "task_id": task_id}
 
 
@@ -1019,10 +1015,8 @@ def resume_task_endpoint(task_id: str, request: Request, background_tasks: Backg
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
-    if is_task_actively_running(task_id, db_path):
+    if not launch_task_background(resume_task, task_id, db_path):
         return {"status": "already_running", "task_id": task_id}
-    Ledger.update_task_status(task_id, "running")
-    threading.Thread(target=resume_task, args=(task_id, db_path), daemon=True).start()
     return {"status": "resuming", "task_id": task_id}
 
 

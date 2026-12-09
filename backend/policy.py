@@ -432,6 +432,8 @@ def approve_request(
 
         if row["status"] == "consumed":
             raise ValueError("Approval has already been consumed.")
+        if row["status"] == "approved":
+            raise ValueError("Approval has already been approved.")
         if row["status"] == "denied":
             raise ValueError("Approval was previously denied.")
         if row["status"] == "expired" or is_approval_expired(row["created_at"]):

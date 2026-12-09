@@ -21,6 +21,7 @@ import ipaddress
 import os
 import re
 import socket
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlsplit
 
@@ -30,6 +31,9 @@ import httpx
 MAX_RESPONSE_BYTES = 1024 * 1024  # 1 MB
 MAX_REDIRECT_HOPS = 3
 DEFAULT_TIMEOUT = 5.0
+DEFAULT_GET_TIMEOUT = float(os.getenv("SAHA_HTTP_GET_TIMEOUT", "10.0"))
+MAX_GET_TIMEOUT_RETRIES = 2
+GET_RETRY_BACKOFF_SECONDS = 0.5
 
 
 def is_public_mode() -> bool:
@@ -299,7 +303,7 @@ def http_request(
     headers: Optional[Dict[str, str]] = None,
     data: Optional[Any] = None,
     json_data: Optional[Any] = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: Optional[float] = None,
     allowed_domains: Optional[List[str]] = None,
     idempotency_key: Optional[str] = None,
     idempotency_header: str = "Idempotency-Key",
@@ -308,127 +312,154 @@ def http_request(
     allow_private_for_test: bool = False,
 ) -> Dict[str, Any]:
     """Execute an HTTP request with SSRF validation, DNS rebinding prevention via IP pinning,
-    redirect re-validation, 1 MB cap, and idempotency key injection.
+    redirect re-validation, 1 MB cap, idempotency key injection, and bounded timeout retries
+    strictly for read-only initial GET requests (never for mutations).
     """
-    current_url = url
-    current_method = method.upper().strip()
-    hops = 0
+    initial_method = method.upper().strip()
+    effective_timeout = timeout if timeout is not None else (
+        DEFAULT_GET_TIMEOUT if initial_method == "GET" else DEFAULT_TIMEOUT
+    )
+    max_attempts = (1 + MAX_GET_TIMEOUT_RETRIES) if initial_method == "GET" else 1
 
     req_headers = dict(headers) if headers else {}
     if idempotency_key:
         req_headers[idempotency_header] = str(idempotency_key)
 
-    try:
-        while hops <= MAX_REDIRECT_HOPS:
-            # 1. Resolve once, validate every returned address, and obtain pinned IP (H7)
-            hostname, pinned_ip, port = validate_and_resolve_target(
-                current_url,
-                allowed_domains=allowed_domains,
-                resolver=resolver,
-                allow_private_for_test=allow_private_for_test,
-            )
+    last_timeout_url = url
+    last_timeout_method = initial_method
 
-            # 2. Connect strictly to the pinned IP with SNI / cert check on the original hostname
-            transport = PinnedHTTPTransport(pinned_ip=pinned_ip, verify=verify)
+    for attempt in range(1, max_attempts + 1):
+        current_url = url
+        current_method = initial_method
+        hops = 0
 
-            stream_kwargs: Dict[str, Any] = {"headers": req_headers}
-            if json_data is not None:
-                stream_kwargs["json"] = json_data
-            elif data is not None:
-                if isinstance(data, (dict, list)):
-                    stream_kwargs["json"] = data
-                elif isinstance(data, str):
-                    stream_kwargs["content"] = data.encode("utf-8")
-                else:
-                    stream_kwargs["content"] = data
+        try:
+            while hops <= MAX_REDIRECT_HOPS:
+                # 1. Resolve once, validate every returned address, and obtain pinned IP (H7)
+                hostname, pinned_ip, port = validate_and_resolve_target(
+                    current_url,
+                    allowed_domains=allowed_domains,
+                    resolver=resolver,
+                    allow_private_for_test=allow_private_for_test,
+                )
 
-            with httpx.Client(transport=transport, timeout=timeout, follow_redirects=False) as client:
-                with client.stream(current_method, current_url, **stream_kwargs) as resp:
-                    # Check for redirect status
-                    if resp.status_code in (301, 302, 303, 307, 308):
-                        location = resp.headers.get("Location")
-                        if not location:
-                            break
-                        hops += 1
-                        if hops > MAX_REDIRECT_HOPS:
-                            return {
-                                "url": current_url,
-                                "method": current_method,
-                                "status_code": -1,
-                                "body": "",
-                                "error": f"Exceeded maximum redirect limit of {MAX_REDIRECT_HOPS} hops.",
-                                "idempotency_key": idempotency_key,
-                            }
-                        current_url = urljoin(current_url, location)
-                        if resp.status_code == 303:
-                            current_method = "GET"
-                            stream_kwargs.pop("content", None)
-                            stream_kwargs.pop("json", None)
-                        # Re-validate and re-pin on redirect hop
-                        continue
+                # 2. Connect strictly to the pinned IP with SNI / cert check on the original hostname
+                transport = PinnedHTTPTransport(pinned_ip=pinned_ip, verify=verify)
 
-                    # Read up to 1 MB
-                    content_chunks = []
-                    total_bytes = 0
-                    for chunk in resp.iter_bytes():
-                        total_bytes += len(chunk)
-                        if total_bytes > MAX_RESPONSE_BYTES:
-                            return {
-                                "url": current_url,
-                                "method": current_method,
-                                "status_code": resp.status_code,
-                                "body": "",
-                                "error": f"Response exceeded 1 MB limit ({total_bytes} bytes received).",
-                                "idempotency_key": idempotency_key,
-                            }
-                        content_chunks.append(chunk)
+                stream_kwargs: Dict[str, Any] = {"headers": req_headers}
+                if json_data is not None:
+                    stream_kwargs["json"] = json_data
+                elif data is not None:
+                    if isinstance(data, (dict, list)):
+                        stream_kwargs["json"] = data
+                    elif isinstance(data, str):
+                        stream_kwargs["content"] = data.encode("utf-8")
+                    else:
+                        stream_kwargs["content"] = data
 
-                    body_bytes = b"".join(content_chunks)
-                    body_text = body_bytes.decode("utf-8", errors="replace")
+                with httpx.Client(transport=transport, timeout=effective_timeout, follow_redirects=False) as client:
+                    with client.stream(current_method, current_url, **stream_kwargs) as resp:
+                        # Check for redirect status
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("Location")
+                            if not location:
+                                break
+                            hops += 1
+                            if hops > MAX_REDIRECT_HOPS:
+                                return {
+                                    "url": current_url,
+                                    "method": current_method,
+                                    "status_code": -1,
+                                    "body": "",
+                                    "error": f"Exceeded maximum redirect limit of {MAX_REDIRECT_HOPS} hops.",
+                                    "idempotency_key": idempotency_key,
+                                }
+                            current_url = urljoin(current_url, location)
+                            if resp.status_code == 303:
+                                current_method = "GET"
+                                stream_kwargs.pop("content", None)
+                                stream_kwargs.pop("json", None)
+                            # Re-validate and re-pin on redirect hop
+                            continue
 
-                    return {
-                        "url": current_url,
-                        "method": current_method,
-                        "status_code": resp.status_code,
-                        "headers": dict(resp.headers),
-                        "body": body_text,
-                        "body_length": len(body_bytes),
-                        "idempotency_key": idempotency_key,
-                        "pinned_ip": pinned_ip,
-                    }
+                        # Read up to 1 MB
+                        content_chunks = []
+                        total_bytes = 0
+                        for chunk in resp.iter_bytes():
+                            total_bytes += len(chunk)
+                            if total_bytes > MAX_RESPONSE_BYTES:
+                                return {
+                                    "url": current_url,
+                                    "method": current_method,
+                                    "status_code": resp.status_code,
+                                    "body": "",
+                                    "error": f"Response exceeded 1 MB limit ({total_bytes} bytes received).",
+                                    "idempotency_key": idempotency_key,
+                                }
+                            content_chunks.append(chunk)
 
-        return {
-            "url": current_url,
-            "method": current_method,
-            "status_code": -1,
-            "body": "",
-            "error": "Failed to complete request.",
-            "idempotency_key": idempotency_key,
-        }
+                        body_bytes = b"".join(content_chunks)
+                        body_text = body_bytes.decode("utf-8", errors="replace")
 
-    except httpx.TimeoutException:
-        return {
-            "url": current_url,
-            "method": current_method,
-            "status_code": -1,
-            "body": "",
-            "error": f"HTTP request timed out after {timeout} seconds.",
-            "idempotency_key": idempotency_key,
-        }
-    except Exception as e:
-        return {
-            "url": current_url,
-            "method": current_method,
-            "status_code": -1,
-            "body": "",
-            "error": str(e),
-            "idempotency_key": idempotency_key,
-        }
+                        return {
+                            "url": current_url,
+                            "method": current_method,
+                            "status_code": resp.status_code,
+                            "headers": dict(resp.headers),
+                            "body": body_text,
+                            "body_length": len(body_bytes),
+                            "idempotency_key": idempotency_key,
+                            "pinned_ip": pinned_ip,
+                        }
+
+            return {
+                "url": current_url,
+                "method": current_method,
+                "status_code": -1,
+                "body": "",
+                "error": "Failed to complete request.",
+                "idempotency_key": idempotency_key,
+            }
+
+        except httpx.TimeoutException:
+            last_timeout_url = current_url
+            last_timeout_method = current_method
+            if attempt < max_attempts:
+                time.sleep(GET_RETRY_BACKOFF_SECONDS)
+                continue
+            return {
+                "url": last_timeout_url,
+                "method": last_timeout_method,
+                "status_code": -1,
+                "body": "",
+                "error": f"HTTP request timed out after {effective_timeout} seconds (attempts={attempt}).",
+                "idempotency_key": idempotency_key,
+            }
+        except Exception as e:
+            return {
+                "url": current_url,
+                "method": current_method,
+                "status_code": -1,
+                "body": "",
+                "error": str(e),
+                "idempotency_key": idempotency_key,
+            }
+
+
+
+    return {
+        "url": last_timeout_url,
+        "method": last_timeout_method,
+        "status_code": -1,
+        "body": "",
+        "error": f"HTTP request timed out after {effective_timeout} seconds.",
+        "idempotency_key": idempotency_key,
+    }
 
 
 def http_get(
     url: str,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: Optional[float] = None,
     headers: Optional[Dict[str, str]] = None,
     allowed_domains: Optional[List[str]] = None,
     resolver: Optional[Callable[..., Any]] = None,
