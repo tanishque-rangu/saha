@@ -176,7 +176,7 @@ Create a revised plan containing ONLY the steps needed to restore/repair the dri
 
 CRITICAL RULES FOR DRIFT REPAIR:
 1. If a file was reported missing or drifted in the Drift Report, you must RE-CREATE it using `write_file` with its required `content_brief`. DO NOT use `read_file` to fix a missing file.
-2. If any downstream steps (e.g. data processing or combining) depended on that restored file, re-run those downstream steps after recreating the file.
+2. If any downstream steps (e.g. data processing or combining) depended on that restored file, re-run those downstream steps after recreating the file. Preserve or update depends_on with the integer idx of any still-verified or newly created upstream step whose output or file the repair step needs.
 3. Do not repeat earlier steps that are still verified and intact in physical reality.
 4. Output MUST be valid JSON with a "steps" list matching the schema.
 """
@@ -184,22 +184,46 @@ CRITICAL RULES FOR DRIFT REPAIR:
         {"role": "system", "content": get_planner_system_prompt()},
         {"role": "user", "content": prompt},
     ]
-    raw_dict = call_llm_json(
-        model=PLANNER_MODEL,
-        messages=messages,
-        role="planner",
-        temperature=0.0,
-        owner_id=owner_id,
-        context_tags=["role:planner"],
-    )
-    if isinstance(raw_dict, list):
-        raw_dict = {"steps": raw_dict}
+    attempts = 0
+    last_err = None
+    while attempts <= max_retries:
+        attempts += 1
+        try:
+            raw_dict = call_llm_json(
+                model=PLANNER_MODEL,
+                messages=messages,
+                role="planner",
+                temperature=0.0,
+                owner_id=owner_id,
+                context_tags=["role:planner"],
+            )
+            if isinstance(raw_dict, list):
+                raw_dict = {"steps": raw_dict}
 
-    plan = TaskPlan.model_validate(raw_dict)
-    if is_public_mode():
-        for s in plan.steps:
-            if s.tool not in PUBLIC_ALLOWED_TOOLS:
-                raise PermissionError(
-                    f"Tool '{s.tool}' is forbidden in SAHA_PUBLIC_MODE. Allowed: {sorted(PUBLIC_ALLOWED_TOOLS)}"
+            plan = TaskPlan.model_validate(raw_dict)
+            if not plan.steps:
+                raise ValueError("Planner returned an empty step list")
+
+            if is_public_mode() and len(plan.steps) > MAX_PUBLIC_STEPS:
+                raise ValueError(
+                    f"Replan has {len(plan.steps)} steps, exceeding the limit of {MAX_PUBLIC_STEPS} in public mode."
                 )
-    return plan.steps
+
+            if is_public_mode():
+                for s in plan.steps:
+                    if s.tool not in PUBLIC_ALLOWED_TOOLS:
+                        raise PermissionError(
+                            f"Tool '{s.tool}' is forbidden in SAHA_PUBLIC_MODE. Allowed: {sorted(PUBLIC_ALLOWED_TOOLS)}"
+                        )
+            return plan.steps
+        except (ValidationError, ValueError, PermissionError, json.JSONDecodeError) as e:
+            if isinstance(e, MissingAPIKeyError):
+                raise
+            last_err = e
+            if attempts <= max_retries:
+                messages.append({
+                    "role": "user",
+                    "content": f"The repair plan was invalid: {e}. Return ONLY valid JSON adhering strictly to the schema and constraints.",
+                })
+
+    raise ValueError(f"Failed to generate valid repair plan after {max_retries + 1} attempts: {last_err}")

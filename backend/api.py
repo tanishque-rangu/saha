@@ -34,7 +34,7 @@ from backend.db import (
     revoke_owner_token,
     rotate_owner_token,
 )
-from backend.executor import is_public_mode, run_task
+from backend.executor import is_public_mode, is_task_actively_running, run_task
 from backend.ledger import Ledger
 from backend.llm import MissingAPIKeyError
 from backend.planner import generate_plan
@@ -899,8 +899,13 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             detail=f"Task plan has {len(step_plans)} steps, which exceeds maximum allowed steps of {owner_policy.max_steps} in public mode.",
         )
 
+    from backend.policy import PolicyDecision, compute_args_hash
+    from backend.db import log_audit_event, is_task_tainted
+
     steps_data = []
     has_blocked_steps = False
+    approval_step_indices = set()
+    current_db = str(get_db_path())
 
     for sp in step_plans:
         d_on = list(getattr(sp, "depends_on", []))
@@ -908,12 +913,18 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             d_on = [1, 2]
 
         # Evaluate candidate step against owner policy
-        allowed, block_reason = evaluate_step_policy(
+        decision, block_reason = evaluate_step_policy(
             tool=sp.tool,
             args=sp.args,
             policy=owner_policy,
             current_step_index=sp.idx,
+            task_id=task.id,
+            owner_id=owner_id,
+            db_path=current_db,
         )
+        allowed = (decision == PolicyDecision.ALLOW)
+        is_denied = (decision == PolicyDecision.DENY)
+        effective_reason = (f"DENIED by policy: {block_reason}" if is_denied else block_reason) if not allowed else None
 
         step_dict = {
             "intent": sp.intent,
@@ -922,19 +933,34 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             "probe": sp.probe,
             "depends_on": d_on,
             "status": "pending" if allowed else "blocked",
-            "block_reason": block_reason if not allowed else None,
-            "error": block_reason if not allowed else None,
+            "block_reason": effective_reason,
+            "error": effective_reason,
         }
         steps_data.append(step_dict)
         if not allowed:
             has_blocked_steps = True
+            if decision == PolicyDecision.NEEDS_APPROVAL:
+                approval_step_indices.add(len(steps_data) - 1)
+            elif is_denied:
+                log_audit_event(
+                    owner_id=owner_id,
+                    connector=sp.tool.split(":")[1] if sp.tool.startswith("connector:") else "core",
+                    tool=sp.tool.split(":")[2] if sp.tool.startswith("connector:") else sp.tool,
+                    level="deny",
+                    args_hash=compute_args_hash(sp.args),
+                    approval_id=None,
+                    probe_result=effective_reason,
+                    tainted=is_task_tainted(task.id, db_path=current_db),
+                    status="denied",
+                    db_path=current_db,
+                )
 
     steps = Ledger.add_steps(task.id, steps_data)
 
-    # For any blocked step, create an approval row immediately
+    # Create approval rows ONLY for NEEDS_APPROVAL steps (never for DENY)
     if has_blocked_steps:
-        for s in steps:
-            if s.status == "blocked":
+        for idx_pos, s in enumerate(steps):
+            if s.status == "blocked" and idx_pos in approval_step_indices:
                 create_approval(
                     owner_id=owner_id,
                     task_id=task.id,
@@ -978,6 +1004,8 @@ def run_task_endpoint(task_id: str, request: Request, background_tasks: Backgrou
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
+    if is_task_actively_running(task_id, db_path):
+        return {"status": "already_running", "task_id": task_id}
     Ledger.update_task_status(task_id, "running")
     threading.Thread(target=run_task, args=(task_id, db_path), daemon=True).start()
     return {"status": "running", "task_id": task_id}
@@ -991,6 +1019,8 @@ def resume_task_endpoint(task_id: str, request: Request, background_tasks: Backg
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
+    if is_task_actively_running(task_id, db_path):
+        return {"status": "already_running", "task_id": task_id}
     Ledger.update_task_status(task_id, "running")
     threading.Thread(target=resume_task, args=(task_id, db_path), daemon=True).start()
     return {"status": "resuming", "task_id": task_id}

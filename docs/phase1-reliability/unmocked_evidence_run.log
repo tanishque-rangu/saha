@@ -1,0 +1,43 @@
+[PART A] Flagship workflow initial completion: status=complete in 11.92s
+================================================================================================
+ FLAGSHIP WORKFLOW - INITIAL VERIFIED LEDGER
+================================================================================================
+Seq  Idx  Status       Tool         Deps       Intent
+------------------------------------------------------------------------------------------------
+1    1    verified     http_get     []         Fetch 3 peer-reviewed research papers on large l
+2    2    verified     write_file   [1]        Write a structured Markdown research brief summa
+================================================================================================
+  Paper 1: year=2023, doi=10.1016/j.lindif.2023.102274, doi_handle_status=200, in_report=True
+  Paper 2: year=2023, doi=10.1126/science.ade2574, doi_handle_status=200, in_report=True
+  Paper 3: year=2023, doi=10.1145/3571730, doi_handle_status=200, in_report=True
+
+[PART A] Injected modification drift into research_report.md (removed 10.1145/3571730). Running resume_task()...
+[PART A] Drift repair complete: status=complete in 33.56s
+  FAST Auditor Explanation: Previously, the SHA‑256 hash of the file matched the expected key, but the probe now reports a mismatch with the expected value.
+================================================================================================
+ FLAGSHIP WORKFLOW - POST DRIFT REPAIR LEDGER
+================================================================================================
+Seq  Idx  Status       Tool         Deps       Intent
+------------------------------------------------------------------------------------------------
+1    1    verified     http_get     []         Fetch 3 peer-reviewed research papers on large l
+2    2    drifted      write_file   [1]        Write a structured Markdown research brief summa
+      -> drift_reason: SHA256 mismatch: expected 1b90fb9cfb1576fd439c0c34dab138ad4bbf6fc21c35d877c3349cfbc8d8ebed, got 6cebe2fa8f2f3eb56d67698a6488cda2cd85e3609a3cbddee182d78d588c44f7
+      -> resolved_by: 63f34042-9c87-431c-b77f-b7e0efa9401c
+3    3    verified     write_file   [1]        Write structured Markdown research brief for the
+================================================================================================
+
+[PART B] Process 1 SIGKILLed mid-task. Step 1=verified, Step 2=running
+[PART B] Process 2 recovery exit=0, final_status=complete, is_complete=True
+================================================================================================
+ OS CRASH RECOVERY - FINAL LEDGER
+================================================================================================
+Seq  Idx  Status       Tool         Deps       Intent
+------------------------------------------------------------------------------------------------
+1    1    verified     write_file   []         Create crash_a.txt with 2 facts about SQLite WAL
+2    2    verified     write_file   []         Create crash_b.txt with 2 facts about SHA-256
+================================================================================================
+
+[TELEMETRY] Recorded llm_calls:
+  role=worker model=nvidia/nemotron-3-super-120b-a12b calls=5 avg_latency_ms=2344.5 tokens=10897
+  role=fast model=nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B calls=3 avg_latency_ms=1745.1 tokens=1370
+  role=planner model=nvidia/Nemotron-3-Ultra-550b-a55b calls=3 avg_latency_ms=11047.9 tokens=17547

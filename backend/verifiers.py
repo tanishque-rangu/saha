@@ -75,6 +75,26 @@ def verify_write_file(
             },
         }
 
+    # Optional deterministic content assertions when explicitly specified in probe_spec
+    if probe_spec:
+        expected_substrings = list(probe_spec.get("expected_substrings") or [])
+        if probe_spec.get("expected_output"):
+            expected_substrings.append(str(probe_spec["expected_output"]))
+        if expected_substrings:
+            text_content = actual_bytes.decode("utf-8", errors="replace")
+            missing = [sub for sub in expected_substrings if str(sub) not in text_content]
+            if missing:
+                return {
+                    "passed": False,
+                    "error": f"Missing required content in '{path}': {missing}",
+                    "details": {
+                        "path": path,
+                        "exists": True,
+                        "sha256": actual_sha256,
+                        "missing_substrings": missing,
+                    },
+                }
+
     return {
         "passed": True,
         "details": {
