@@ -10,7 +10,11 @@ services:
       - key: SAHA_PUBLIC_MODE
         value: "true"
       - key: SAHA_DEMO_MODE
-        value: "true"
+        value: "false"
+      - key: SAHA_DAILY_LLM_CALL_CAP
+        value: "500"
+      - key: SAHA_OWNER_DAILY_LLM_CAP
+        value: "100"
       - key: SAHA_REQUIRE_PERSISTENT
         value: "true"
       - key: SAHA_DB_PATH

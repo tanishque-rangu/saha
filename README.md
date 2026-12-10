@@ -94,7 +94,10 @@ Requests to third-party providers are redacted first, but those providers receiv
 2. **Tag Whitelist & Rate Limits:** Context tags are filtered against the strict identifier-only whitelist; daily and per-owner rate caps are enforced.
 3. **No Content Stored:** Saha does not store prompts or responses; provider error messages are truncated and sanitized before being stored.
 4. **Provider-Tagged Egress Ledger:** The provider name is recorded in `llm_calls` and visible in `GET /egress` telemetry for complete auditability.
-5. **Public-Mode Hardening:** In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
+5. **Public-Mode Hardening**:
+   - In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
+   - Rolling 24-hour LLM call quotas enforce `SAHA_DAILY_LLM_CALL_CAP` (default `500` global) and `SAHA_OWNER_DAILY_LLM_CAP` (default `100` per owner).
+   - Enable `SAHA_DEMO_MODE=true` on a public instance **only deliberately** for controlled demos; it defaults to `false` so `/tasks/{id}/sabotage` stays disabled in normal public deployments.
 
 ### Sample Multi-Provider Configuration
 ```bash
@@ -262,7 +265,9 @@ docker run -d \
 | :--- | :--- | :--- | :--- |
 | `NEBIUS_API_KEY` | **Yes** | — | Nebius Token Factory API key for PLANNER, WORKER, and FAST models. |
 | `SAHA_PUBLIC_MODE` | No | `true` (in Docker) | Enables multi-tenant private owner spaces, token hashing (`X-Saha-Owner`), and disables `run_shell`. |
-| `SAHA_DEMO_MODE` | No | `false` | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`) when explicitly set to `true`. |
+| `SAHA_DEMO_MODE` | No | `false` | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`) when explicitly set to `true`. Enable on a public instance **only deliberately**. |
+| `SAHA_DAILY_LLM_CALL_CAP` | No | `500` | Global rolling 24-hour LLM call cap across all owners (implemented in `backend/db.py`; public instances rely on this quota). |
+| `SAHA_OWNER_DAILY_LLM_CALL_CAP` | No | `100` | Per-owner rolling 24-hour LLM call cap (implemented in `backend/db.py`). |
 | `SAHA_REQUIRE_PERSISTENT`| No | `false` | When `true`, startup checks enforce that `/data` resides on a persistent, non-ephemeral volume. |
 | `SAHA_DB_PATH` | No | `/data/saha.db` | Absolute path to the SQLite ledger database. |
 | `SAHA_WORKSPACE_ROOT` | No | `/data/workspace` | Absolute path to the sandboxed workspace root directory. |
@@ -283,7 +288,7 @@ Container platforms like Render and Railway dynamically assign an external HTTP 
 ### Short Notes for Railway and Render
 
 - **Render**:
-  - The repository includes an optional [render.yaml](render.yaml) blueprint configuring a `starter` web service, Docker runtime, healthcheck path `/health`, and a 1 GB persistent disk at `/data`.
+  - The repository includes an optional [render.yaml](render.yaml) blueprint configuring a `starter` web service, Docker runtime, healthcheck path `/health`, `SAHA_PUBLIC_MODE=true`, `SAHA_DEMO_MODE=false`, `SAHA_DAILY_LLM_CALL_CAP=500`, `SAHA_OWNER_DAILY_LLM_CAP=100`, and a 1 GB persistent disk at `/data`.
   - In manual setup, select **Web Service -> Docker**, attach a persistent disk mounted at `/data`, and set `NEBIUS_API_KEY` in environment secrets.
 - **Railway**:
   - Deploy from GitHub repository using the Dockerfile.
