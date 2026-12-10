@@ -15,7 +15,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from backend.executor import run_task
+from backend.executor import acquire_task_execution, release_task_execution, run_task
 from backend.ledger import Ledger, Step, Task
 from backend.llm import FAST_MODEL, call_llm
 from backend.planner import replan_drift
@@ -165,6 +165,23 @@ def resume_task(task_id: str, db_path: Optional[str] = None) -> Dict[str, Any]:
     if not task:
         raise ValueError(f"Task {task_id} not found")
 
+    acquired, is_reentrant = acquire_task_execution(task_id, db_path)
+    if not acquired:
+        return {
+            "task": task.to_dict(),
+            "already_running": True,
+            "drift_detected": False,
+            "replanned": False,
+            "message": "Task is already running or resuming.",
+        }
+
+    try:
+        return _resume_task_locked(task_id, task, db_path=db_path)
+    finally:
+        release_task_execution(task_id, db_path, is_reentrant=is_reentrant)
+
+
+def _resume_task_locked(task_id: str, task: Task, db_path: Optional[str] = None) -> Dict[str, Any]:
     # Step 0: Recover any interrupted/ambiguous steps from previous crashes
     Ledger.recover_task_interrupted_steps(task_id, db_path=db_path)
 
@@ -199,8 +216,13 @@ def resume_task(task_id: str, db_path: Optional[str] = None) -> Dict[str, Any]:
             "message": "Task is already fully verified against reality.",
         }
 
-    # Step 2: If NO drift on verified steps, resume execution of pending steps directly
-    drifted_steps = [s for s in active_steps if s.status == "drifted"]
+    # Step 2: If NO unresolved drift on verified steps, resume execution of pending steps directly
+    steps_by_id = {s.id: s for s in all_steps}
+    drifted_steps = [
+        s for s in active_steps
+        if s.status == "drifted"
+        and not (s.resolved_by and steps_by_id.get(s.resolved_by) and steps_by_id[s.resolved_by].status == "verified")
+    ]
     if not drifted_steps:
         final_task = run_task(task_id, db_path=db_path)
         final_summary = Ledger.get_task_summary(task_id, db_path=db_path)
@@ -247,6 +269,20 @@ def resume_task(task_id: str, db_path: Optional[str] = None) -> Dict[str, Any]:
         }
         for sp in new_step_plans
     ]
+    if not new_steps_data:
+        raise ValueError("Replan produced zero repair steps.")
+
+    # Preserve verified upstream depends_on links if repair step targets same path with empty depends_on
+    invalidated_indices = drifted_indices.union(dependent_indices)
+    for orig in drifted_steps + steps_to_supersede:
+        orig_args = json.loads(orig.args_json) if orig.args_json else {}
+        orig_path = orig_args.get("path")
+        orig_deps = [d_idx for d_idx in orig.to_dict().get("depends_on", []) if d_idx not in invalidated_indices]
+        if orig_path and orig_deps:
+            for ns in new_steps_data:
+                if ns.get("args", {}).get("path") == orig_path and not ns.get("depends_on"):
+                    ns["depends_on"] = orig_deps
+
     added_steps = Ledger.add_steps(task_id, new_steps_data, db_path=db_path)
     new_repair_steps = added_steps[-len(new_steps_data):]
 

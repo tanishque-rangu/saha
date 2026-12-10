@@ -9,12 +9,13 @@ import json
 import logging
 import os
 import sqlite3
+import time
 import tempfile
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, Dict, Generator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +109,94 @@ DEFAULT_ANONYMOUS_TOKEN = "default-anonymous-owner"
 DEFAULT_OWNER_ID = hash_owner_token(DEFAULT_ANONYMOUS_TOKEN)
 
 
+def resolve_owner_id(raw_token: str, db_path: Optional[str] = None) -> Tuple[str, str]:
+    """Resolve raw owner token to (owner_id, status).
+
+    Returns (owner_id, status) where status is 'active' or 'revoked'.
+    If the token has not been mapped or rotated, defaults to (hash_owner_token(raw_token), 'active').
+    """
+    init_db(db_path)
+    token_hash = hash_owner_token(raw_token)
+    with get_db(db_path) as conn:
+        row = conn.execute(
+            "SELECT owner_id, status FROM owner_tokens WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+        if row:
+            return row["owner_id"], row["status"]
+    return token_hash, "active"
+
+
+def revoke_owner_token(raw_token: str, db_path: Optional[str] = None) -> str:
+    """Revoke an owner token without deleting any tasks or files."""
+    init_db(db_path)
+    now = utc_now_iso()
+    token_hash = hash_owner_token(raw_token)
+    with get_db(db_path) as conn:
+        row = conn.execute(
+            "SELECT owner_id FROM owner_tokens WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+        owner_id = row["owner_id"] if row else token_hash
+        conn.execute(
+            """
+            INSERT INTO owner_tokens (token_hash, owner_id, status, created_at, revoked_at)
+            VALUES (?, ?, 'revoked', ?, ?)
+            ON CONFLICT(token_hash) DO UPDATE SET status = 'revoked', revoked_at = ?
+            """,
+            (token_hash, owner_id, now, now, now),
+        )
+    return owner_id
+
+
+def rotate_owner_token(
+    old_token: str,
+    new_token: str,
+    db_path: Optional[str] = None,
+) -> Tuple[str, str]:
+    """Rotate an owner token to a new token while preserving all tasks, data, and workspace files.
+
+    Returns (owner_id, new_token).
+    Raises ValueError if old_token is already revoked or if tokens match.
+    """
+    init_db(db_path)
+    if not old_token or not new_token:
+        raise ValueError("Both old_token and new_token are required.")
+    if old_token.strip() == new_token.strip():
+        raise ValueError("new_token must be different from old_token.")
+
+    old_hash = hash_owner_token(old_token)
+    new_hash = hash_owner_token(new_token)
+    now = utc_now_iso()
+
+    with get_db(db_path) as conn:
+        row_old = conn.execute(
+            "SELECT owner_id, status FROM owner_tokens WHERE token_hash = ?",
+            (old_hash,),
+        ).fetchone()
+        if row_old and row_old["status"] == "revoked":
+            raise ValueError("Token has already been revoked.")
+        owner_id = row_old["owner_id"] if row_old else old_hash
+
+        conn.execute(
+            """
+            INSERT INTO owner_tokens (token_hash, owner_id, status, created_at, revoked_at)
+            VALUES (?, ?, 'revoked', ?, ?)
+            ON CONFLICT(token_hash) DO UPDATE SET status = 'revoked', revoked_at = ?
+            """,
+            (old_hash, owner_id, now, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO owner_tokens (token_hash, owner_id, status, created_at, revoked_at)
+            VALUES (?, ?, 'active', ?, NULL)
+            ON CONFLICT(token_hash) DO UPDATE SET owner_id = ?, status = 'active', revoked_at = NULL
+            """,
+            (new_hash, owner_id, now, owner_id),
+        )
+    return owner_id, new_token.strip()
+
+
 def get_db_path(custom_path: Optional[str] = None) -> Path:
     """Return the database path from argument, env var, or default."""
     if custom_path:
@@ -124,9 +213,9 @@ def get_db_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000;")
     conn.execute("PRAGMA journal_mode = WAL;")
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA busy_timeout = 5000;")
     return conn
 
 
@@ -136,6 +225,54 @@ def get_db(db_path: Optional[str] = None) -> Generator[sqlite3.Connection, None,
     conn = get_db_connection(db_path)
     try:
         yield conn
+        
+        # Personal mode migrations
+        curr_tasks = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
+        if "tainted" not in curr_tasks:
+            try:
+                conn.execute("ALTER TABLE tasks ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;")
+            except sqlite3.OperationalError:
+                pass
+
+        curr_approvals = {row["name"] for row in conn.execute("PRAGMA table_info(approvals)").fetchall()}
+        if "args_hash" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN args_hash TEXT;")
+            except sqlite3.OperationalError:
+                pass
+        if "preview" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN preview TEXT;")
+            except sqlite3.OperationalError:
+                pass
+        if "tainted" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;")
+            except sqlite3.OperationalError:
+                pass
+        if "consumed_at" not in curr_approvals:
+            try:
+                conn.execute("ALTER TABLE approvals ADD COLUMN consumed_at TEXT;")
+            except sqlite3.OperationalError:
+                pass
+
+        curr_owner_tokens = {row["name"] for row in conn.execute("PRAGMA table_info(owner_tokens)").fetchall()}
+        if "device_name" not in curr_owner_tokens:
+            try:
+                conn.execute("ALTER TABLE owner_tokens ADD COLUMN device_name TEXT DEFAULT 'Default Device';")
+            except sqlite3.OperationalError:
+                pass
+        if "last_used_at" not in curr_owner_tokens:
+            try:
+                conn.execute("ALTER TABLE owner_tokens ADD COLUMN last_used_at TEXT;")
+            except sqlite3.OperationalError:
+                pass
+        if "is_primary" not in curr_owner_tokens:
+            try:
+                conn.execute("ALTER TABLE owner_tokens ADD COLUMN is_primary INTEGER NOT NULL DEFAULT 0;")
+            except sqlite3.OperationalError:
+                pass
+
         conn.commit()
     except Exception:
         conn.rollback()
@@ -203,9 +340,22 @@ CREATE TABLE IF NOT EXISTS approvals (
     tool TEXT NOT NULL,
     args_json TEXT NOT NULL DEFAULT '{}',
     reason TEXT NOT NULL,
-    status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'denied')),
+    status TEXT NOT NULL CHECK(status IN ('pending', 'approved', 'denied', 'consumed', 'expired')),
     created_at TEXT NOT NULL,
-    resolved_at TEXT
+    resolved_at TEXT,
+    consumed_at TEXT,
+    args_hash TEXT,
+    preview TEXT,
+    tainted INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS pairing_codes (
+    code TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'redeemed', 'expired')),
+    redeemed_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS llm_calls (
@@ -213,6 +363,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
     owner_id TEXT NOT NULL DEFAULT 'default',
     model TEXT NOT NULL,
     role TEXT,
+    provider TEXT NOT NULL DEFAULT 'nebius',
     context_tags TEXT DEFAULT '[]',
     input_chars INTEGER DEFAULT 0,
     output_chars INTEGER DEFAULT 0,
@@ -238,6 +389,14 @@ CREATE TABLE IF NOT EXISTS memories (
     last_used_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS owner_tokens (
+    token_hash TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'revoked')),
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS skills (
     id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL,
@@ -255,6 +414,46 @@ CREATE TABLE IF NOT EXISTS skills (
     consecutive_failures INTEGER NOT NULL DEFAULT 0,
     needs_attention INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS connector_credentials (
+    owner_id TEXT NOT NULL,
+    connector_id TEXT NOT NULL,
+    encrypted_data BLOB NOT NULL,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (owner_id, connector_id)
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    owner_id TEXT NOT NULL,
+    connector TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    level TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    approval_id TEXT,
+    probe_result TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS prevent_audit_events_update
+BEFORE UPDATE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'audit_events is append-only: UPDATE is strictly prohibited');
+END;
+
+CREATE TRIGGER IF NOT EXISTS prevent_audit_events_delete
+BEFORE DELETE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'audit_events is append-only: DELETE is strictly prohibited');
+END;
+
+CREATE TABLE IF NOT EXISTS system_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 """
 
 INDEXES_SQL = """
@@ -269,6 +468,7 @@ CREATE INDEX IF NOT EXISTS idx_llm_calls_model ON llm_calls(model);
 CREATE INDEX IF NOT EXISTS idx_memories_owner_status ON memories(owner_id, status);
 CREATE INDEX IF NOT EXISTS idx_skills_owner ON skills(owner_id);
 CREATE INDEX IF NOT EXISTS idx_drift_events_owner ON drift_events(owner_id, detected_at);
+CREATE INDEX IF NOT EXISTS idx_owner_tokens_owner ON owner_tokens(owner_id);
 CREATE INDEX IF NOT EXISTS idx_skills_schedule ON skills(schedule_minutes, next_run_at);
 """
 
@@ -282,7 +482,7 @@ def init_db(db_path: Optional[str] = None) -> None:
         task_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
         if "owner_id" not in task_cols:
             conn.execute("ALTER TABLE tasks ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'default';")
-
+        
         # 2. Migrate steps table columns if missing
         step_cols = {row["name"] for row in conn.execute("PRAGMA table_info(steps)").fetchall()}
         if "seq" not in step_cols:
@@ -381,6 +581,8 @@ def init_db(db_path: Optional[str] = None) -> None:
             conn.execute("ALTER TABLE llm_calls ADD COLUMN redaction_count INTEGER DEFAULT 0;")
         if "dropped_tags" not in llm_cols:
             conn.execute("ALTER TABLE llm_calls ADD COLUMN dropped_tags INTEGER DEFAULT 0;")
+        if "provider" not in llm_cols:
+            conn.execute("ALTER TABLE llm_calls ADD COLUMN provider TEXT NOT NULL DEFAULT 'nebius';")
 
         # Migrate tasks table needs_attention
         current_task_cols = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)").fetchall()}
@@ -465,6 +667,7 @@ def record_llm_call(
     model: str,
     latency_ms: float,
     role: Optional[str] = None,
+    provider: str = "nebius",
     owner_id: Optional[str] = None,
     context_tags: Optional[List[str]] = None,
     input_chars: int = 0,
@@ -488,17 +691,18 @@ def record_llm_call(
         conn.execute(
             """
             INSERT INTO llm_calls (
-                id, owner_id, model, role, context_tags, input_chars, output_chars,
+                id, owner_id, model, role, provider, context_tags, input_chars, output_chars,
                 redaction_count, dropped_tags, latency_ms, prompt_tokens, completion_tokens,
                 total_tokens, status, error, created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 call_id,
                 effective_owner,
                 model,
                 role or "unknown",
+                provider or "nebius",
                 tags_json,
                 int(input_chars or 0),
                 int(output_chars or 0),
@@ -571,7 +775,7 @@ def get_owner_egress_logs(owner_id: str, limit: int = 100, db_path: Optional[str
     with get_db(db_path) as conn:
         rows = conn.execute(
             """
-            SELECT id, owner_id, model, role, context_tags, input_chars, output_chars,
+            SELECT id, owner_id, model, role, provider, context_tags, input_chars, output_chars,
                    redaction_count, dropped_tags, latency_ms, total_tokens, status, error, created_at
             FROM llm_calls
             WHERE owner_id = ?
@@ -586,6 +790,7 @@ def get_owner_egress_logs(owner_id: str, limit: int = 100, db_path: Optional[str
                 "owner_id": r["owner_id"],
                 "model": r["model"],
                 "role": r["role"],
+                "provider": r["provider"] if ("provider" in r.keys() and r["provider"]) else "nebius",
                 "tags": json.loads(r["context_tags"]) if r["context_tags"] else [],
                 "context_tags": json.loads(r["context_tags"]) if r["context_tags"] else [],
                 "input_chars": r["input_chars"],
@@ -609,6 +814,7 @@ def delete_owner_space(owner_id: str, db_path: Optional[str] = None) -> Dict[str
         task_rows = conn.execute("SELECT id FROM tasks WHERE owner_id = ?", (owner_id,)).fetchall()
         deleted_tasks = len(task_rows)
         conn.execute("DELETE FROM tasks WHERE owner_id = ?", (owner_id,))
+        conn.execute("DELETE FROM owner_tokens WHERE owner_id = ?", (owner_id,))
         conn.execute("DELETE FROM approvals WHERE owner_id = ?", (owner_id,))
         conn.execute("DELETE FROM policies WHERE owner_id = ?", (owner_id,))
         conn.execute("DELETE FROM llm_calls WHERE owner_id = ?", (owner_id,))
@@ -629,3 +835,225 @@ def get_task_owner_id(task_id: str, db_path: Optional[str] = None) -> Optional[s
     except Exception:
         pass
     return None
+
+def mark_task_tainted(task_id: str, reason: Optional[str] = None, db_path: Optional[str] = None) -> None:
+    """Mark a task as tainted by untrusted external content."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        conn.execute("UPDATE tasks SET tainted = 1 WHERE id = ?", (task_id,))
+
+
+def is_task_tainted(task_id: str, db_path: Optional[str] = None) -> bool:
+    """Return True if task has been tainted by external content."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        row = conn.execute("SELECT tainted FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        return bool(row["tainted"]) if row and "tainted" in row.keys() else False
+
+
+def log_audit_event(
+    owner_id: str,
+    connector: str,
+    tool: str,
+    level: str,
+    args_hash: str,
+    approval_id: Optional[str] = None,
+    probe_result: Optional[str] = None,
+    tainted: bool = False,
+    status: str = "executed",
+    db_path: Optional[str] = None,
+) -> int:
+    """Append an audit event to the append-only audit_events ledger."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO audit_events (
+                created_at, owner_id, connector, tool, level, args_hash, approval_id, probe_result, tainted, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                time.time(),
+                owner_id,
+                connector,
+                tool,
+                level,
+                args_hash,
+                approval_id,
+                probe_result or "",
+                1 if tainted else 0,
+                status,
+            ),
+        )
+        return cur.lastrowid
+
+
+def get_audit_events(
+    owner_id: str,
+    limit: int = 100,
+    db_path: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """Return owner-scoped audit events newest first, max 100, without content or secrets."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, created_at, owner_id, connector, tool, level, args_hash, approval_id, probe_result, tainted, status
+            FROM audit_events
+            WHERE owner_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (owner_id, min(max(1, limit), 100)),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def list_owner_devices(owner_id: str, db_path: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Return list of device tokens issued for this owner."""
+    init_db(db_path)
+    with get_db(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT token_hash, owner_id, status, created_at, revoked_at, device_name, last_used_at, is_primary
+            FROM owner_tokens
+            WHERE owner_id = ?
+            ORDER BY created_at DESC
+            """,
+            (owner_id,),
+        ).fetchall()
+        return [
+            {
+                "device_id": r["token_hash"][:12],
+                "token_hash": r["token_hash"],
+                "owner_id": r["owner_id"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "revoked_at": r["revoked_at"],
+                "device_name": r["device_name"] or "Default Device",
+                "last_used_at": r["last_used_at"],
+                "is_primary": bool(r["is_primary"]),
+            }
+            for r in rows
+        ]
+
+
+def update_token_last_used(token_hash: str, db_path: Optional[str] = None) -> None:
+    """Update last_used_at timestamp for a token."""
+    init_db(db_path)
+    now = utc_now_iso()
+    with get_db(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE owner_tokens
+            SET last_used_at = ?
+            WHERE token_hash = ?
+            """,
+            (now, token_hash),
+        )
+
+
+def revoke_device_by_hash(owner_id: str, token_hash: str, db_path: Optional[str] = None) -> bool:
+    """Revoke a specific device token belonging to owner."""
+    init_db(db_path)
+    now = utc_now_iso()
+    with get_db(db_path) as conn:
+        cur = conn.execute(
+            """
+            UPDATE owner_tokens
+            SET status = 'revoked', revoked_at = ?
+            WHERE owner_id = ? AND token_hash = ? AND status = 'active'
+            """,
+            (now, owner_id, token_hash),
+        )
+        return cur.rowcount > 0
+
+
+def revoke_all_devices_for_owner(owner_id: str, keep_token_hash: Optional[str] = None, db_path: Optional[str] = None) -> int:
+    """Revoke all active device tokens for owner except optionally keep_token_hash."""
+    init_db(db_path)
+    now = utc_now_iso()
+    with get_db(db_path) as conn:
+        if keep_token_hash:
+            cur = conn.execute(
+                """
+                UPDATE owner_tokens
+                SET status = 'revoked', revoked_at = ?
+                WHERE owner_id = ? AND token_hash != ? AND status = 'active'
+                """,
+                (now, owner_id, keep_token_hash),
+            )
+        else:
+            cur = conn.execute(
+                """
+                UPDATE owner_tokens
+                SET status = 'revoked', revoked_at = ?
+                WHERE owner_id = ? AND status = 'active'
+                """,
+                (now, owner_id),
+            )
+        return cur.rowcount
+
+
+def create_pairing_code(owner_id: str, expiry_seconds: int = 300, db_path: Optional[str] = None) -> str:
+    """Generate a cryptographically random, single-use 5-minute pairing code."""
+    import secrets
+    init_db(db_path)
+    now_dt = datetime.now(timezone.utc)
+    exp_dt = now_dt + timedelta(seconds=expiry_seconds)
+    code = f"saha-{secrets.token_hex(4).upper()}"
+    with get_db(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO pairing_codes (code, owner_id, created_at, expires_at, status)
+            VALUES (?, ?, ?, ?, 'active')
+            """,
+            (code, owner_id, now_dt.isoformat(), exp_dt.isoformat()),
+        )
+    return code
+
+
+def redeem_pairing_code(code: str, device_name: str = "Paired Device", db_path: Optional[str] = None) -> Tuple[str, str]:
+    """Redeem a pairing code, marking it consumed and returning (new_bearer_token, owner_id)."""
+    import secrets
+    init_db(db_path)
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
+
+    with get_db(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM pairing_codes WHERE code = ?",
+            (code.strip(),),
+        ).fetchone()
+
+        if not row:
+            raise ValueError("Invalid pairing code.")
+        if row["status"] != "active":
+            raise ValueError(f"Pairing code has already been {row['status']}.")
+        
+        expires_at_dt = datetime.fromisoformat(row["expires_at"].replace("Z", "+00:00"))
+        if now_dt > expires_at_dt:
+            conn.execute("UPDATE pairing_codes SET status = 'expired' WHERE code = ?", (code.strip(),))
+            raise ValueError("Pairing code has expired (5-minute limit).")
+
+        owner_id = row["owner_id"]
+
+        # Mark code redeemed
+        conn.execute(
+            "UPDATE pairing_codes SET status = 'redeemed', redeemed_at = ? WHERE code = ?",
+            (now_iso, code.strip()),
+        )
+
+        # Issue new device token (minimum 40 chars for personal compatibility)
+        new_token = f"saha-device-{secrets.token_hex(32)}"
+        token_hash = hash_owner_token(new_token)
+        conn.execute(
+            """
+            INSERT INTO owner_tokens (token_hash, owner_id, status, created_at, device_name, is_primary)
+            VALUES (?, ?, 'active', ?, ?, 0)
+            """,
+            (token_hash, owner_id, now_iso, device_name),
+        )
+
+        return new_token, owner_id
+

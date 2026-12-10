@@ -110,12 +110,19 @@ def test_real_server_process_aborts_on_recovery_failure():
             port = s.getsockname()[1]
 
         sub_env = sys.modules["os"].environ.copy()
+        sub_env.pop("SAHA_ALLOW_REAL_LLM_TESTS", None)
+        sub_env["NEBIUS_API_KEY"] = "invalid-placeholder-key"
+        for k in list(sub_env.keys()):
+            if k.startswith("SAHA_") and k.endswith("_API_KEY_ENV"):
+                tv = sub_env.get(k)
+                if tv:
+                    sub_env[tv] = "invalid-placeholder-key"
+                sub_env[k] = "invalid-placeholder-key"
         sub_env["SAHA_DB_PATH"] = str(db_path)
         sub_env["SAHA_WORKSPACE_ROOT"] = str(ws_path)
         sub_env["SAHA_PUBLIC_MODE"] = "true"
         sub_env["SAHA_DEMO_MODE"] = "true"
         sub_env["PYTHONPATH"] = str(PROJECT_ROOT)
-        sub_env["NEBIUS_API_KEY"] = ""
 
         # Launch real Uvicorn server in separate process
         proc = subprocess.Popen([

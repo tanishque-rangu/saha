@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from backend.db import (
@@ -29,9 +30,13 @@ from backend.db import (
     get_llm_metrics,
     get_owner_egress_logs,
     hash_owner_token,
+    resolve_owner_id,
+    revoke_owner_token,
+    rotate_owner_token,
 )
-from backend.executor import is_public_mode, run_task
+from backend.executor import is_public_mode, is_task_actively_running, launch_task_background, run_task
 from backend.ledger import Ledger
+from backend.llm import MissingAPIKeyError
 from backend.planner import generate_plan
 from backend.policy import (
     PUBLIC_ALLOWED_TOOLS,
@@ -51,6 +56,30 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = PROJECT_ROOT / "web"
 
 logger = logging.getLogger("saha.api")
+class TokenRedactingLoggingFilter(logging.Filter):
+    PATTERNS = [
+        re.compile(r"(?i)(X-Saha-Owner\s*[:=]\s*)[A-Za-z0-9_\-\.]{8,}"),
+        re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9_\-\.]{8,}"),
+        re.compile(r"(saha-(?:personal|device)-[A-Za-z0-9_\-]{8,})"),
+    ]
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            msg = record.getMessage()
+            for pat in self.PATTERNS:
+                if pat.groups > 0 and ("X-Saha-Owner" in pat.pattern or "Bearer" in pat.pattern):
+                    msg = pat.sub(r"\g<1>[REDACTED_TOKEN]", msg)
+                else:
+                    msg = pat.sub(r"[REDACTED_TOKEN]", msg)
+            record.msg = msg
+            record.args = ()
+            record.message = msg
+        except Exception:
+            pass
+        return True
+logging.getLogger().addFilter(TokenRedactingLoggingFilter())
+logger.addFilter(TokenRedactingLoggingFilter())
+
 
 # Verify database and workspace directory writability or fallback at initialization
 check_and_init_data_dirs()
@@ -71,6 +100,15 @@ async def lifespan(app: FastAPI):
     STARTUP_RECOVERY_STATUS["completed"] = False
     STARTUP_RECOVERY_STATUS["error"] = None
 
+    # Verify public mode provider guard
+    try:
+        from backend.llm import validate_public_mode_providers
+        validate_public_mode_providers()
+    except Exception as err:
+        logger.error("Startup public mode provider check failed: %s", err, exc_info=True)
+        STARTUP_RECOVERY_STATUS["error"] = f"Provider check failed: {err}"
+        raise
+
     # Verify storage directory writability or fallback
     try:
         check_and_init_data_dirs()
@@ -78,6 +116,53 @@ async def lifespan(app: FastAPI):
         logger.error("Startup database/workspace initialization failed: %s", err, exc_info=True)
         STARTUP_RECOVERY_STATUS["error"] = f"Storage initialization failed: {err}"
         raise
+
+    mode = os.getenv("SAHA_MODE", "").strip().lower()
+    allow_anon_dev = os.getenv("SAHA_ALLOW_ANONYMOUS_DEV", "false").lower() in ("true", "1", "yes")
+
+    # H2: Refuse to start if dev anonymous flag is combined with public or personal mode
+    if allow_anon_dev and mode in ("public", "personal"):
+        err_msg = f"Security violation: SAHA_ALLOW_ANONYMOUS_DEV=true is strictly forbidden in {mode} mode."
+        STARTUP_RECOVERY_STATUS["error"] = err_msg
+        raise RuntimeError(err_msg)
+
+    # H1 & H3: Personal mode validation
+    if is_personal_mode():
+        # SAHA_PERSONAL_TOKEN_HASH check (H1)
+        token_hash = os.getenv("SAHA_PERSONAL_TOKEN_HASH", "").strip().lower()
+        if not token_hash:
+            err_msg = "SAHA_PERSONAL_TOKEN_HASH environment variable is required in personal mode."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+        if len(token_hash) != 64 or not all(c in "0123456789abcdef" for c in token_hash):
+            err_msg = "SAHA_PERSONAL_TOKEN_HASH must be a valid 64-character SHA-256 hex string."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+
+        # SAHA_SECRET_KEY Fernet validation (H3)
+        secret_key = os.getenv("SAHA_SECRET_KEY", "").strip()
+        if not secret_key:
+            err_msg = "SAHA_SECRET_KEY environment variable is required in personal mode to initialize the encrypted secrets store."
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+        from backend.secrets_store import validate_fernet_key
+        try:
+            validate_fernet_key(secret_key)
+        except ValueError as e:
+            err_msg = f"SAHA_SECRET_KEY validation failed: {e}"
+            STARTUP_RECOVERY_STATUS["error"] = err_msg
+            raise RuntimeError(err_msg)
+
+    # H8: Shell execution startup checks & warnings
+    enable_shell = os.getenv("SAHA_ENABLE_SHELL", "false").lower() in ("true", "1", "yes")
+    if enable_shell:
+        if mode in ("public", "personal"):
+            logger.warning("Startup warning: SAHA_ENABLE_SHELL is strictly ignored in %s mode.", mode)
+        elif mode == "dev":
+            if os.getenv("SAHA_UNSAFE_SHELL_ACKNOWLEDGED", "").strip().upper() != "YES":
+                logger.warning("Startup warning: SAHA_ENABLE_SHELL in dev mode requires SAHA_UNSAFE_SHELL_ACKNOWLEDGED=YES.")
+        else:
+            logger.warning("Startup warning: SAHA_ENABLE_SHELL requires dev mode with SAHA_UNSAFE_SHELL_ACKNOWLEDGED=YES.")
 
     # Execute stale running task recovery exactly once
     try:
@@ -123,12 +208,48 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.exception_handler(MissingAPIKeyError)
+async def missing_api_key_exception_handler(request: Request, exc: MissingAPIKeyError):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Model service unavailable: API key not configured."},
+    )
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
 )
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Apply strict browser security headers and cache control (H9)."""
+    response = await call_next(request)
+    path = request.url.path
+
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdn.tailwindcss.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'; "
+        "base-uri 'none';"
+    )
+
+    if not (path in ("/", "/index.html", "/favicon.ico") or path.startswith("/assets/") or path.startswith("/static/")):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+
+    return response
+
 
 
 @app.middleware("http")
@@ -371,23 +492,93 @@ RATE_LIMIT_MAX_PER_HOUR = 10
 RATE_LIMIT_WINDOW_SECONDS = 3600
 
 
+def is_personal_mode() -> bool:
+    return os.getenv("SAHA_MODE", "").strip().lower() == "personal"
+
+
 def is_demo_mode() -> bool:
-    return os.getenv("SAHA_DEMO_MODE", "true").lower() in ("true", "1", "yes")
+    return os.getenv("SAHA_DEMO_MODE", "false").lower() in ("true", "1", "yes")
 
 
 def get_owner_info(request: Request) -> Tuple[str, str]:
-    """Extract owner token and hashed owner_id from request header X-Saha-Owner."""
+    """Extract owner token and hashed owner_id from request header X-Saha-Owner.
+    
+    Enforces strict mode rules:
+    - Personal mode: requires valid token (min 40 chars) matching SAHA_PERSONAL_TOKEN_HASH
+      or a valid, unrevoked device token issued for this owner.
+    - Public mode: requires valid token (min 32 chars).
+    - Dev mode: requires token, or falls back to anonymous dev owner ONLY IF
+      SAHA_MODE=dev AND SAHA_ALLOW_ANONYMOUS_DEV=true.
+    - All other modes/cases without valid token receive 401 Unauthorized.
+    """
     raw_token = request.headers.get("X-Saha-Owner", "").strip()
+    mode = os.getenv("SAHA_MODE", "").strip().lower()
+
+    if is_personal_mode():
+        if not raw_token or len(raw_token) < 40:
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: Valid X-Saha-Owner header (minimum 40 characters) required in personal mode.",
+            )
+        expected_hash = os.getenv("SAHA_PERSONAL_TOKEN_HASH", "").strip().lower()
+        if not expected_hash:
+            raise HTTPException(
+                status_code=500,
+                detail="Server misconfiguration: SAHA_PERSONAL_TOKEN_HASH is not set.",
+            )
+        
+        token_hash = hash_owner_token(raw_token).lower()
+
+        # 1. Primary personal token check
+        if token_hash == expected_hash:
+            owner_id, status = resolve_owner_id(raw_token)
+            if status == "revoked":
+                raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+            from backend.db import update_token_last_used
+            update_token_last_used(token_hash)
+            return raw_token, expected_hash
+
+        # 2. Check if it is a device token belonging to this personal owner
+        resolved_owner_id, status = resolve_owner_id(raw_token)
+        if status == "active" and resolved_owner_id.lower() == expected_hash:
+            from backend.db import update_token_last_used
+            update_token_last_used(token_hash)
+            return raw_token, expected_hash
+
+        raise HTTPException(
+            status_code=401,
+            detail="Unauthorized: Token does not match personal mode owner.",
+        )
+
     if is_public_mode():
         if not raw_token or len(raw_token) < 32:
             raise HTTPException(
                 status_code=401,
                 detail="Unauthorized: Valid X-Saha-Owner header (minimum 32 characters) required in public mode.",
             )
-    else:
-        if not raw_token:
+        owner_id, status = resolve_owner_id(raw_token)
+        if status == "revoked":
+            raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+        from backend.db import update_token_last_used
+        update_token_last_used(hash_owner_token(raw_token))
+        return raw_token, owner_id
+
+    # Non-public, non-personal (e.g. dev mode)
+    if not raw_token:
+        allow_anon_dev = os.getenv("SAHA_ALLOW_ANONYMOUS_DEV", "false").lower() in ("true", "1", "yes")
+        if mode == "dev" and allow_anon_dev:
             raw_token = "default-anonymous-owner"
-    owner_id = hash_owner_token(raw_token)
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="Unauthorized: X-Saha-Owner header required.",
+            )
+
+    owner_id, status = resolve_owner_id(raw_token)
+    if status == "revoked":
+        raise HTTPException(status_code=401, detail="Unauthorized: Owner token has been revoked.")
+    from backend.db import update_token_last_used
+    update_token_last_used(hash_owner_token(raw_token))
     return raw_token, owner_id
 
 
@@ -508,6 +699,55 @@ def delete_space(request: Request) -> Dict[str, Any]:
 
 
 # -------------------------------------------------------------------------
+
+
+class RotateTokenRequest(BaseModel):
+    new_token: Optional[str] = Field(None, description="Optional new 32+ character bearer token. Generated if omitted.")
+
+
+@app.post("/owner/rotate")
+def rotate_token_endpoint(request: Request, payload: Optional[RotateTokenRequest] = None) -> Dict[str, Any]:
+    """Rotate the current owner bearer token to a new bearer token while preserving all tasks and files."""
+    raw_token, owner_id = get_owner_info(request)
+    new_token = (payload.new_token if payload and payload.new_token else None)
+    if not new_token:
+        new_token = secrets.token_hex(16)
+    new_token = new_token.strip()
+    if is_public_mode() and len(new_token) < 32:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid new_token: minimum 32 characters required in public mode.",
+        )
+    try:
+        resolved_owner_id, active_token = rotate_owner_token(raw_token, new_token)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    base_url = str(request.base_url).rstrip("/")
+    pair_url = f"{base_url}/#pair={active_token}"
+    return {
+        "status": "rotated",
+        "owner_id": resolved_owner_id,
+        "token_preview": f"{active_token[:8]}...",
+        "pair_link": pair_url,
+        "pair_url": pair_url,
+        "message": "Token rotated successfully. Previous token is now revoked. Saved tasks and workspace files remain intact.",
+    }
+
+
+@app.post("/owner/revoke")
+def revoke_token_endpoint(request: Request) -> Dict[str, Any]:
+    """Revoke the current owner token without deleting any tasks or workspace files."""
+    raw_token, owner_id = get_owner_info(request)
+    revoke_owner_token(raw_token)
+    return {
+        "status": "revoked",
+        "owner_id": owner_id,
+        "message": "Token has been revoked. All tasks and workspace files remain preserved in the database.",
+    }
+
+
+# -------------------------------------------------------------------------
 # POLICY & APPROVALS
 # -------------------------------------------------------------------------
 
@@ -562,7 +802,8 @@ def approve_step(approval_id: str, request: Request, body: Optional[ApproveActio
         res = approve_request(approval_id, owner_id=owner_id, always_allow=always_allow)
     except ValueError as e:
         err_msg = str(e)
-        if "forbidden" in err_msg.lower() or "cannot be approved" in err_msg.lower():
+        lower_err = err_msg.lower()
+        if any(tok in lower_err for tok in ("forbidden", "cannot be approved", "already been", "expired", "rejected", "denied")):
             raise HTTPException(status_code=400, detail=err_msg)
         raise HTTPException(status_code=404, detail="Approval not found")
 
@@ -570,11 +811,8 @@ def approve_step(approval_id: str, request: Request, body: Optional[ApproveActio
     if task_id:
         task = Ledger.get_task(task_id, owner_id=owner_id)
         if task:
-            # Guard against double-start
-            if task.status != "running":
-                Ledger.update_task_status(task_id, "running")
-                db_path = str(get_db_path())
-                threading.Thread(target=run_task, args=(task_id, db_path), daemon=True).start()
+            db_path = str(get_db_path())
+            if task.status != "running" and launch_task_background(run_task, task_id, db_path):
                 res["task_status"] = "running"
             else:
                 res["task_status"] = "already_running"
@@ -632,8 +870,21 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
 
     try:
         step_plans = generate_plan(goal, owner_id=owner_id)
+    except MissingAPIKeyError:
+        Ledger.update_task_status(task.id, "failed")
+        raise HTTPException(
+            status_code=503,
+            detail="Model service unavailable: API key not configured.",
+        )
+    except AssertionError:
+        raise
     except Exception as e:
         Ledger.update_task_status(task.id, "failed")
+        if isinstance(e, MissingAPIKeyError) or "missing api key" in str(e).lower():
+            raise HTTPException(
+                status_code=503,
+                detail="Model service unavailable: API key not configured.",
+            )
         msg = "Planning failed. Please try again." if is_public_mode() else f"Planning failed: {e}"
         raise HTTPException(status_code=500, detail=msg)
 
@@ -646,8 +897,13 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             detail=f"Task plan has {len(step_plans)} steps, which exceeds maximum allowed steps of {owner_policy.max_steps} in public mode.",
         )
 
+    from backend.policy import PolicyDecision, compute_args_hash
+    from backend.db import log_audit_event, is_task_tainted
+
     steps_data = []
     has_blocked_steps = False
+    approval_step_indices = set()
+    current_db = str(get_db_path())
 
     for sp in step_plans:
         d_on = list(getattr(sp, "depends_on", []))
@@ -655,12 +911,18 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             d_on = [1, 2]
 
         # Evaluate candidate step against owner policy
-        allowed, block_reason = evaluate_step_policy(
+        decision, block_reason = evaluate_step_policy(
             tool=sp.tool,
             args=sp.args,
             policy=owner_policy,
             current_step_index=sp.idx,
+            task_id=task.id,
+            owner_id=owner_id,
+            db_path=current_db,
         )
+        allowed = (decision == PolicyDecision.ALLOW)
+        is_denied = (decision == PolicyDecision.DENY)
+        effective_reason = (f"DENIED by policy: {block_reason}" if is_denied else block_reason) if not allowed else None
 
         step_dict = {
             "intent": sp.intent,
@@ -669,19 +931,34 @@ def create_task(req: CreateTaskRequest, request: Request) -> Dict[str, Any]:
             "probe": sp.probe,
             "depends_on": d_on,
             "status": "pending" if allowed else "blocked",
-            "block_reason": block_reason if not allowed else None,
-            "error": block_reason if not allowed else None,
+            "block_reason": effective_reason,
+            "error": effective_reason,
         }
         steps_data.append(step_dict)
         if not allowed:
             has_blocked_steps = True
+            if decision == PolicyDecision.NEEDS_APPROVAL:
+                approval_step_indices.add(len(steps_data) - 1)
+            elif is_denied:
+                log_audit_event(
+                    owner_id=owner_id,
+                    connector=sp.tool.split(":")[1] if sp.tool.startswith("connector:") else "core",
+                    tool=sp.tool.split(":")[2] if sp.tool.startswith("connector:") else sp.tool,
+                    level="deny",
+                    args_hash=compute_args_hash(sp.args),
+                    approval_id=None,
+                    probe_result=effective_reason,
+                    tainted=is_task_tainted(task.id, db_path=current_db),
+                    status="denied",
+                    db_path=current_db,
+                )
 
     steps = Ledger.add_steps(task.id, steps_data)
 
-    # For any blocked step, create an approval row immediately
+    # Create approval rows ONLY for NEEDS_APPROVAL steps (never for DENY)
     if has_blocked_steps:
-        for s in steps:
-            if s.status == "blocked":
+        for idx_pos, s in enumerate(steps):
+            if s.status == "blocked" and idx_pos in approval_step_indices:
                 create_approval(
                     owner_id=owner_id,
                     task_id=task.id,
@@ -725,8 +1002,8 @@ def run_task_endpoint(task_id: str, request: Request, background_tasks: Backgrou
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
-    Ledger.update_task_status(task_id, "running")
-    threading.Thread(target=run_task, args=(task_id, db_path), daemon=True).start()
+    if not launch_task_background(run_task, task_id, db_path):
+        return {"status": "already_running", "task_id": task_id}
     return {"status": "running", "task_id": task_id}
 
 
@@ -738,8 +1015,8 @@ def resume_task_endpoint(task_id: str, request: Request, background_tasks: Backg
         raise HTTPException(status_code=404, detail="Task not found")
 
     db_path = str(get_db_path())
-    Ledger.update_task_status(task_id, "running")
-    threading.Thread(target=resume_task, args=(task_id, db_path), daemon=True).start()
+    if not launch_task_background(resume_task, task_id, db_path):
+        return {"status": "already_running", "task_id": task_id}
     return {"status": "resuming", "task_id": task_id}
 
 
@@ -968,3 +1245,128 @@ def serve_index() -> FileResponse:
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Web UI not found")
     return FileResponse(index_file)
+
+
+# Mount static assets directory
+assets_dir = WEB_DIR / "assets"
+assets_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+# =====================================================================
+# Connector & Personal Audit Endpoints (C2, C3, C6)
+# =====================================================================
+
+@app.get("/connectors")
+def list_connectors_endpoint(request: Request) -> Dict[str, Any]:
+    """List all registered connectors, their status, scopes, and tools."""
+    _, owner_id = get_owner_info(request)
+    from backend.connectors.registry import GLOBAL_REGISTRY
+    return {"connectors": GLOBAL_REGISTRY.list_connectors(owner_id=owner_id)}
+
+
+@app.post("/connectors/{connector_id}/credentials")
+def store_credentials_endpoint(connector_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Store encrypted credentials for a connector. Never returns secrets."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import store_connector_credentials
+    store_connector_credentials(owner_id=owner_id, connector_id=connector_id, credentials=payload)
+    return {"status": "stored", "connector_id": connector_id, "configured": True}
+
+
+@app.post("/connectors/{connector_id}/rotate")
+def rotate_credentials_endpoint(connector_id: str, payload: Dict[str, Any], request: Request) -> Dict[str, Any]:
+    """Rotate credentials for a connector. Never returns secrets."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import rotate_connector_credentials
+    rotate_connector_credentials(owner_id=owner_id, connector_id=connector_id, new_credentials=payload)
+    return {"status": "rotated", "connector_id": connector_id, "configured": True}
+
+
+@app.delete("/connectors/{connector_id}/credentials")
+def revoke_credentials_endpoint(connector_id: str, request: Request) -> Dict[str, Any]:
+    """Permanently revoke/delete credentials for a connector."""
+    _, owner_id = get_owner_info(request)
+    from backend.secrets_store import revoke_connector_credentials
+    revoked = revoke_connector_credentials(owner_id=owner_id, connector_id=connector_id)
+    return {"status": "revoked" if revoked else "not_found", "connector_id": connector_id, "configured": False}
+
+
+@app.get("/audit")
+def get_audit_endpoint(request: Request, limit: int = 100) -> Dict[str, Any]:
+    """Return append-only owner-scoped audit log newest first, max 100 entries. Zero secrets/content."""
+    _, owner_id = get_owner_info(request)
+    from backend.db import get_audit_events
+    events = get_audit_events(owner_id=owner_id, limit=limit)
+    return {"audit_events": events, "owner_id": owner_id, "count": len(events)}
+
+
+
+# -------------------------------------------------------------------------
+# DEVICE TOKENS & PAIRING CODES (H11)
+# -------------------------------------------------------------------------
+
+
+@app.get("/owner/devices")
+def list_devices_endpoint(request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    from backend.db import list_owner_devices
+    devices = list_owner_devices(owner_id)
+    return {"devices": devices, "count": len(devices)}
+
+
+@app.post("/owner/devices/rotate")
+def rotate_this_device_endpoint(request: Request) -> Dict[str, Any]:
+    raw_token, owner_id = get_owner_info(request)
+    from backend.db import rotate_owner_token
+    import secrets
+    new_token = f"saha-device-{secrets.token_hex(32)}"
+    _, final_new_token = rotate_owner_token(raw_token, new_token)
+    return {"status": "rotated", "new_token": final_new_token}
+
+
+@app.post("/owner/devices/revoke")
+def revoke_device_endpoint(payload: Dict[str, str], request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    token_hash = payload.get("token_hash")
+    if not token_hash:
+        raise HTTPException(status_code=400, detail="Missing 'token_hash' parameter.")
+    from backend.db import revoke_device_by_hash
+    revoked = revoke_device_by_hash(owner_id, token_hash)
+    if not revoked:
+        raise HTTPException(status_code=404, detail="Device token not found or already revoked.")
+    return {"status": "revoked", "token_hash": token_hash}
+
+
+@app.post("/owner/devices/revoke-all")
+def revoke_all_devices_endpoint(request: Request) -> Dict[str, Any]:
+    raw_token, owner_id = get_owner_info(request)
+    from backend.db import revoke_all_devices_for_owner, hash_owner_token
+    current_hash = hash_owner_token(raw_token)
+    count = revoke_all_devices_for_owner(owner_id, keep_token_hash=current_hash)
+    return {"status": "revoked_others", "count": count}
+
+
+@app.post("/owner/pairing/generate")
+def generate_pairing_code_endpoint(request: Request) -> Dict[str, Any]:
+    _, owner_id = get_owner_info(request)
+    from backend.db import create_pairing_code
+    code = create_pairing_code(owner_id, expiry_seconds=300)
+    return {"pairing_code": code, "expires_in_seconds": 300}
+
+
+@app.post("/owner/pairing/redeem")
+def redeem_pairing_code_endpoint(payload: Dict[str, str]) -> Dict[str, Any]:
+    code = payload.get("code") or payload.get("pairing_code")
+    device_name = payload.get("device_name", "Paired Device")
+    if not code:
+        raise HTTPException(status_code=400, detail="Missing 'code' parameter.")
+    from backend.db import redeem_pairing_code
+    try:
+        new_token, owner_id = redeem_pairing_code(code, device_name=device_name)
+        return {
+            "status": "redeemed",
+            "device_token": new_token,
+            "device_name": device_name,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

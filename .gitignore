@@ -7,3 +7,18 @@ node_modules/
 .pytest_cache/
 *.pyc
 data/
+
+# Secrets and local backups
+.private_replacement_tokens.json
+saha.db.*
+*.backup
+web/index.html.original_backup
+workspace_pre_rotation_backup_*/
+
+# Security Hardening
+vault/
+backups/
+*.enc
+*.key
+.env*
+saha.db*

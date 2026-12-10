@@ -1,0 +1,13 @@
+============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.2.0, pluggy-1.7.0 -- C:\dev\saha\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\dev\saha
+configfile: pytest.ini
+plugins: anyio-4.15.1
+collecting ... collected 3 items
+
+tests/test_unmocked_phase1_e2e.py::test_unmocked_real_os_crash_and_restart_recovery PASSED [ 33%]
+tests/test_unmocked_phase1_e2e.py::test_unmocked_drift_deletion_and_modification_repair PASSED [ 66%]
+tests/test_unmocked_phase1_e2e.py::test_unmocked_flagship_research_workflow_and_repair PASSED [100%]
+
+======================== 3 passed in 79.50s (0:01:19) =========================

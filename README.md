@@ -1,6 +1,6 @@
 # Saha (सह) — Persistent, Drift-Resilient Personal AI
 
-[![Saha CI](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/REPOSITORY/actions/workflows/ci.yml)
+[![Saha CI](https://github.com/tanishque-rangu/saha/actions/workflows/ci.yml/badge.svg)](https://github.com/tanishque-rangu/saha/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-emerald.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue.svg)](https://www.python.org/)
 [![Nebius Token Factory](https://img.shields.io/badge/Nebius-Token%20Factory-purple.svg)](https://tokenfactory.nebius.com/)
@@ -62,6 +62,63 @@ All model inference routes strictly through `backend/llm.py` via the OpenAI Pyth
 | **FAST** | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` | Synthesizes a factual, 1-sentence drift explanation from structured probe failure data without guessing causes. Runs non-blocking in background. | **5,817 ms** | 827 prompt / 2,004 completion |
 
 *\*Empirical averages recorded directly from real API calls in `llm_calls` SQLite telemetry table during development.*
+
+**Where Nebius Token Factory helped:**
+- **Drop-in API:** the stock OpenAI Python SDK works with only a different base URL.
+- **Three Nemotron models, three jobs:** Ultra plans and replans, Super executes steps and writes content, Nano writes short drift explanations. Average latency in our telemetry: Ultra 2,530.7 ms (22 calls), Super 2,315.4 ms (43 calls), Nano 3,410.9 ms (38 calls).
+- **Reasoning control:** `reasoning_effort="none"` was accepted by Ultra and Super; Nano put text in its reasoning field, so the client guards that call.
+- **No GPU management:** inference is hosted, so Saha runs as a small CPU container.
+
+---
+
+## Providers
+
+Saha supports multi-provider model routing per role (`PLANNER`, `WORKER`, `FAST`) across any OpenAI-compatible inference endpoint while defaulting to **Nebius Token Factory** with NVIDIA Nemotron models.
+
+### Role Configuration via Environment Variables
+
+Each role can be independently configured using standard environment variables:
+
+| Role | Provider Variable | Base URL Variable | API Key Variable (Name) | Model Variable | Default Provider | Default Model |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **PLANNER** | `SAHA_PLANNER_PROVIDER` | `SAHA_PLANNER_BASE_URL` | `SAHA_PLANNER_API_KEY_ENV` | `SAHA_PLANNER_MODEL` | `nebius` | `nvidia/Nemotron-3-Ultra-550b-a55b` |
+| **WORKER** | `SAHA_WORKER_PROVIDER` | `SAHA_WORKER_BASE_URL` | `SAHA_WORKER_API_KEY_ENV` | `SAHA_WORKER_MODEL` | `nebius` | `nvidia/nemotron-3-super-120b-a12b` |
+| **FAST** | `SAHA_FAST_PROVIDER` | `SAHA_FAST_BASE_URL` | `SAHA_FAST_API_KEY_ENV` | `SAHA_FAST_MODEL` | `nebius` | `nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B` |
+
+> [!NOTE]
+> `SAHA_<ROLE>_API_KEY_ENV` specifies the *name* of the environment variable containing the secret API key (e.g. `OPENAI_API_KEY`, `GROQ_API_KEY`), never the raw key value itself.
+
+### Privacy Guarantees Across All Providers
+Requests to third-party providers are redacted first, but those providers receive the redacted prompts and apply their own data policies. All privacy statements and safety guarantees enforced by Saha apply identically to every configured provider:
+1. **Redaction Pass:** All messages undergo deterministic PII, token, and credential redaction prior to egress dispatch.
+2. **Tag Whitelist & Rate Limits:** Context tags are filtered against the strict identifier-only whitelist; daily and per-owner rate caps are enforced.
+3. **No Content Stored:** Saha does not store prompts or responses; provider error messages are truncated and sanitized before being stored.
+4. **Provider-Tagged Egress Ledger:** The provider name is recorded in `llm_calls` and visible in `GET /egress` telemetry for complete auditability.
+5. **Public-Mode Hardening**:
+   - In public mode (`SAHA_PUBLIC_MODE=true`), Saha refuses startup if any role points to a third-party provider unless explicitly permitted via `SAHA_ALLOW_THIRD_PARTY_PROVIDERS=true`.
+   - Rolling 24-hour LLM call quotas enforce `SAHA_DAILY_LLM_CALL_CAP` (default `500` global) and `SAHA_OWNER_DAILY_LLM_CAP` (default `100` per owner).
+   - Enable `SAHA_DEMO_MODE=true` on a public instance **only deliberately** for controlled demos; it defaults to `false` so `/tasks/{id}/sabotage` stays disabled in normal public deployments.
+
+### Sample Multi-Provider Configuration
+```bash
+# Role 1: PLANNER
+SAHA_PLANNER_PROVIDER=openai
+SAHA_PLANNER_BASE_URL=https://api.openai.com/v1
+SAHA_PLANNER_API_KEY_ENV=OPENAI_API_KEY
+SAHA_PLANNER_MODEL=<model-id-from-provider-catalog>
+
+# Role 2: WORKER
+SAHA_WORKER_PROVIDER=groq
+SAHA_WORKER_BASE_URL=https://api.groq.com/openai/v1
+SAHA_WORKER_API_KEY_ENV=GROQ_API_KEY
+SAHA_WORKER_MODEL=<model-id-from-provider-catalog>
+
+# Role 3: FAST (Default: Nebius Token Factory)
+SAHA_FAST_PROVIDER=nebius
+SAHA_FAST_BASE_URL=https://api.tokenfactory.nebius.com/v1/
+SAHA_FAST_API_KEY_ENV=NEBIUS_API_KEY
+SAHA_FAST_MODEL=<model-id-from-provider-catalog>
+```
 
 ---
 
@@ -140,7 +197,7 @@ You can test Saha's drift resilience in 4 simple steps:
 
 1. **Create a Task**: In the Web UI, click the example chip: *"Hyderabad facts summary & reachability check"*, then click **Plan & Create**.
 2. **Execute Task**: Click **Run Task**. Saha invokes the `WORKER` model to create `facts1.txt`, `facts2.txt`, combine them into `summary.txt`, and check external HTTP reachability. All steps turn `[VERIFIED]`.
-3. **Simulate Reality Drift ("Sabotage")**: Click **Simulate Drift**. The server deletes `facts1.txt` directly from the task workspace on disk without touching the database ledger.
+3. **Simulate Reality Drift ("Sabotage")**: Click **Test Drift**. The server deletes `facts1.txt` directly from the task workspace on disk without touching the database ledger.
 4. **Resume & Reconcile**: Click **Resume & Reconcile**:
    - Saha re-probes physical reality: `facts1.txt` probe fails.
    - Step 1 is marked `[DRIFTED]` (preserved in ledger).
@@ -191,13 +248,12 @@ Saha packages into a self-contained, unprivileged Docker container designed to r
 # Build the production container image
 docker build -t saha:latest .
 
-# Run with persistent volume mounted to /data
+# Run with persistent volume mounted to /data (add -e SAHA_DEMO_MODE=true only if demoing /sabotage)
 docker run -d \
   --name saha \
   -p 8080:8080 \
   -e NEBIUS_API_KEY="your-nebius-api-key" \
   -e SAHA_PUBLIC_MODE=true \
-  -e SAHA_DEMO_MODE=true \
   -e SAHA_REQUIRE_PERSISTENT=true \
   -v saha_data:/data \
   saha:latest
@@ -209,7 +265,9 @@ docker run -d \
 | :--- | :--- | :--- | :--- |
 | `NEBIUS_API_KEY` | **Yes** | — | Nebius Token Factory API key for PLANNER, WORKER, and FAST models. |
 | `SAHA_PUBLIC_MODE` | No | `true` (in Docker) | Enables multi-tenant private owner spaces, token hashing (`X-Saha-Owner`), and disables `run_shell`. |
-| `SAHA_DEMO_MODE` | No | `true` (in Docker) | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`). |
+| `SAHA_DEMO_MODE` | No | `false` | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`) when explicitly set to `true`. Enable on a public instance **only deliberately**. |
+| `SAHA_DAILY_LLM_CALL_CAP` | No | `500` | Global rolling 24-hour LLM call cap across all owners (implemented in `backend/db.py`; public instances rely on this quota). |
+| `SAHA_OWNER_DAILY_LLM_CALL_CAP` | No | `100` | Per-owner rolling 24-hour LLM call cap (implemented in `backend/db.py`). |
 | `SAHA_REQUIRE_PERSISTENT`| No | `false` | When `true`, startup checks enforce that `/data` resides on a persistent, non-ephemeral volume. |
 | `SAHA_DB_PATH` | No | `/data/saha.db` | Absolute path to the SQLite ledger database. |
 | `SAHA_WORKSPACE_ROOT` | No | `/data/workspace` | Absolute path to the sandboxed workspace root directory. |
@@ -230,7 +288,7 @@ Container platforms like Render and Railway dynamically assign an external HTTP 
 ### Short Notes for Railway and Render
 
 - **Render**:
-  - The repository includes an optional [render.yaml](render.yaml) blueprint configuring a `starter` web service, Docker runtime, healthcheck path `/health`, and a 1 GB persistent disk at `/data`.
+  - The repository includes an optional [render.yaml](render.yaml) blueprint configuring a `starter` web service, Docker runtime, healthcheck path `/health`, `SAHA_PUBLIC_MODE=true`, `SAHA_DEMO_MODE=false`, `SAHA_DAILY_LLM_CALL_CAP=500`, `SAHA_OWNER_DAILY_LLM_CAP=100`, and a 1 GB persistent disk at `/data`.
   - In manual setup, select **Web Service -> Docker**, attach a persistent disk mounted at `/data`, and set `NEBIUS_API_KEY` in environment secrets.
 - **Railway**:
   - Deploy from GitHub repository using the Dockerfile.

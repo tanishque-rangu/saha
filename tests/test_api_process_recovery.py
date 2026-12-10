@@ -29,6 +29,21 @@ from backend.ledger import Ledger
 from backend.policy import Policy, get_owner_approvals, set_owner_policy
 
 
+def _build_safe_child_env(extra=None):
+    env = os.environ.copy()
+    env.pop("SAHA_ALLOW_REAL_LLM_TESTS", None)
+    env["NEBIUS_API_KEY"] = "invalid-placeholder-key"
+    for k in list(env.keys()):
+        if k.startswith("SAHA_") and k.endswith("_API_KEY_ENV"):
+            tv = env.get(k)
+            if tv:
+                env[tv] = "invalid-placeholder-key"
+            env[k] = "invalid-placeholder-key"
+    if extra:
+        env.update(extra)
+    return env
+
+
 def find_free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.bind(("127.0.0.1", 0))
@@ -150,13 +165,13 @@ def test_real_api_server_interruption_and_resume_with_trusted_idempotency():
         # 1. Start Process 1: Real FastAPI server in separate OS process
         # -------------------------------------------------------------
         port1 = find_free_port()
-        sub_env = os.environ.copy()
-        sub_env["SAHA_DB_PATH"] = str(db_path)
-        sub_env["SAHA_WORKSPACE_ROOT"] = str(ws_path)
-        sub_env["SAHA_PUBLIC_MODE"] = "true"
-        sub_env["SAHA_DEMO_MODE"] = "true"
-        sub_env["PYTHONPATH"] = str(PROJECT_ROOT)
-        sub_env["NEBIUS_API_KEY"] = ""
+        sub_env = _build_safe_child_env({
+            "SAHA_DB_PATH": str(db_path),
+            "SAHA_WORKSPACE_ROOT": str(ws_path),
+            "SAHA_PUBLIC_MODE": "true",
+            "SAHA_DEMO_MODE": "true",
+            "PYTHONPATH": str(PROJECT_ROOT),
+        })
 
         p1 = subprocess.Popen([
             sys.executable,
@@ -360,13 +375,13 @@ def test_real_api_server_interruption_with_untrusted_mutation_remains_blocked():
 
         # Start Process 1
         port1 = find_free_port()
-        sub_env = os.environ.copy()
-        sub_env["SAHA_DB_PATH"] = str(db_path)
-        sub_env["SAHA_WORKSPACE_ROOT"] = str(ws_path)
-        sub_env["SAHA_PUBLIC_MODE"] = "true"
-        sub_env["SAHA_DEMO_MODE"] = "true"
-        sub_env["PYTHONPATH"] = str(PROJECT_ROOT)
-        sub_env["NEBIUS_API_KEY"] = ""
+        sub_env = _build_safe_child_env({
+            "SAHA_DB_PATH": str(db_path),
+            "SAHA_WORKSPACE_ROOT": str(ws_path),
+            "SAHA_PUBLIC_MODE": "true",
+            "SAHA_DEMO_MODE": "true",
+            "PYTHONPATH": str(PROJECT_ROOT),
+        })
 
         p1 = subprocess.Popen([
             sys.executable,
