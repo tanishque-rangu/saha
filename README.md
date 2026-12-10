@@ -245,13 +245,12 @@ Saha packages into a self-contained, unprivileged Docker container designed to r
 # Build the production container image
 docker build -t saha:latest .
 
-# Run with persistent volume mounted to /data
+# Run with persistent volume mounted to /data (add -e SAHA_DEMO_MODE=true only if demoing /sabotage)
 docker run -d \
   --name saha \
   -p 8080:8080 \
   -e NEBIUS_API_KEY="your-nebius-api-key" \
   -e SAHA_PUBLIC_MODE=true \
-  -e SAHA_DEMO_MODE=true \
   -e SAHA_REQUIRE_PERSISTENT=true \
   -v saha_data:/data \
   saha:latest
@@ -263,7 +262,7 @@ docker run -d \
 | :--- | :--- | :--- | :--- |
 | `NEBIUS_API_KEY` | **Yes** | — | Nebius Token Factory API key for PLANNER, WORKER, and FAST models. |
 | `SAHA_PUBLIC_MODE` | No | `true` (in Docker) | Enables multi-tenant private owner spaces, token hashing (`X-Saha-Owner`), and disables `run_shell`. |
-| `SAHA_DEMO_MODE` | No | `true` (in Docker) | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`). |
+| `SAHA_DEMO_MODE` | No | `false` | Enables live reality drift simulation endpoints (`/tasks/{id}/sabotage`) when explicitly set to `true`. |
 | `SAHA_REQUIRE_PERSISTENT`| No | `false` | When `true`, startup checks enforce that `/data` resides on a persistent, non-ephemeral volume. |
 | `SAHA_DB_PATH` | No | `/data/saha.db` | Absolute path to the SQLite ledger database. |
 | `SAHA_WORKSPACE_ROOT` | No | `/data/workspace` | Absolute path to the sandboxed workspace root directory. |

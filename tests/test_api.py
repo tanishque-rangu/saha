@@ -142,6 +142,26 @@ def test_sabotage_disabled_when_not_demo(client, monkeypatch):
     assert res.status_code == 403
 
 
+def test_demo_mode_defaults_to_false_and_sabotage_rejected(client, monkeypatch):
+    """Shipped code and Dockerfile must default SAHA_DEMO_MODE to false and reject /sabotage."""
+    from backend.api import is_demo_mode
+
+    monkeypatch.delenv("SAHA_DEMO_MODE", raising=False)
+    assert is_demo_mode() is False
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["demo_mode"] is False
+
+    task = Ledger.create_task("Default Non Demo Task")
+    res = client.post(f"/tasks/{task.id}/sabotage")
+    assert res.status_code == 403
+
+    dockerfile_text = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text(encoding="utf-8")
+    assert "SAHA_DEMO_MODE=false" in dockerfile_text
+    assert "SAHA_DEMO_MODE=true" not in dockerfile_text
+
+
 def test_proxy_forwarded_for_ip_rate_limiting_separate_buckets(tmp_path, monkeypatch):
     """With FORWARDED_ALLOW_IPS=* and X-Forwarded-For set, Uvicorn updates request.client.host,
     ensuring distinct forwarded IPs receive isolated rate limit buckets through the real ASGI stack."""

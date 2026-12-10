@@ -4,7 +4,7 @@ FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     SAHA_PUBLIC_MODE=true \
-    SAHA_DEMO_MODE=true \
+    SAHA_DEMO_MODE=false \
     SAHA_DB_PATH=/data/saha.db \
     SAHA_WORKSPACE_ROOT=/data/workspace
 

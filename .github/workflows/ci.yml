@@ -75,6 +75,7 @@ jobs:
         run: |
           echo "=== Verifying Container Check PASS Markers ==="
           grep -F "CONTAINER_CHECK non_default_port: PASS" container_verification.log
+          grep -F "CONTAINER_CHECK demo_mode_default_off: PASS" container_verification.log
           grep -F "CONTAINER_CHECK persistence: PASS" container_verification.log
           grep -F "CONTAINER_CHECK restart_recovery: PASS" container_verification.log
           grep -F "CONTAINER_CHECK startup_failure: PASS" container_verification.log

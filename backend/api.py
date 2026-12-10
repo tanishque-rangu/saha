@@ -497,7 +497,7 @@ def is_personal_mode() -> bool:
 
 
 def is_demo_mode() -> bool:
-    return os.getenv("SAHA_DEMO_MODE", "true").lower() in ("true", "1", "yes")
+    return os.getenv("SAHA_DEMO_MODE", "false").lower() in ("true", "1", "yes")
 
 
 def get_owner_info(request: Request) -> Tuple[str, str]:

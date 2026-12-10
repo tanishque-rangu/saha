@@ -204,6 +204,7 @@ def test_h2_owner_isolation_across_resources(monkeypatch, tmp_path):
     init_db(str(db_file))
     monkeypatch.setenv("SAHA_MODE", "dev")
     monkeypatch.setenv("SAHA_ALLOW_ANONYMOUS_DEV", "false")
+    monkeypatch.setenv("SAHA_DEMO_MODE", "true")
     monkeypatch.setenv("SAHA_DB_PATH", str(db_file))
     monkeypatch.setenv("SAHA_VAULT_ROOT", str(vault_dir))
     monkeypatch.setenv("SAHA_SECRET_KEY", VALID_FERNET_KEY)

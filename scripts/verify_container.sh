@@ -9,6 +9,7 @@
 #
 # Supported checks:
 #   - non_default_port: Non-default PORT (e.g. 9090) health, UID 10001 & logs
+#   - demo_mode_default_off: Container default SAHA_DEMO_MODE=false & /sabotage returns 403
 #   - persistence: Data persistence and initial task state
 #   - restart_recovery: Task state readability & resumption across restart
 #   - startup_failure: Startup recovery failure aborts health
@@ -128,13 +129,12 @@ echo "==================================================================="
 echo " [STEP 3] Testing non-default PORT configuration (PORT=$NON_DEFAULT_PORT)..."
 echo "==================================================================="
 
-echo "[3.1] Starting container $PORT_CONTAINER with -e PORT=$NON_DEFAULT_PORT on port $NON_DEFAULT_PORT..."
+echo "[3.1] Starting container $PORT_CONTAINER with -e PORT=$NON_DEFAULT_PORT on port $NON_DEFAULT_PORT (default SAHA_DEMO_MODE)..."
 docker run -d \
   --name "$PORT_CONTAINER" \
   -p "${NON_DEFAULT_PORT}:${NON_DEFAULT_PORT}" \
   -e PORT="${NON_DEFAULT_PORT}" \
   -e SAHA_PUBLIC_MODE=true \
-  -e SAHA_DEMO_MODE=true \
   -e NEBIUS_API_KEY="" \
   "$IMAGE_TAG"
 
@@ -184,6 +184,29 @@ if ! echo "$PORT_LOGS" | grep -q "running as UID 10001"; then
     echo "$PORT_LOGS"
     exit 1
 fi
+
+# Verify default container disables demo mode and rejects /tasks/{id}/sabotage
+if ! echo "$PORT_HEALTH_DATA" | grep -Eq '"demo_mode":\s*false'; then
+    echo "CONTAINER_CHECK demo_mode_default_off: FAIL"
+    echo "ERROR: Expected container default /health to report 'demo_mode: false', got: $PORT_HEALTH_DATA"
+    exit 1
+fi
+
+PORT_TASK_ID=$(docker exec "$PORT_CONTAINER" python -c "
+from backend.db import hash_owner_token
+from backend.ledger import Ledger
+owner_id = hash_owner_token('$OWNER_TOKEN')
+task = Ledger.create_task('Default non-demo container test task', owner_id=owner_id)
+print(task.id)
+")
+SABOTAGE_DEFAULT_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-Saha-Owner: $OWNER_TOKEN" "http://127.0.0.1:${NON_DEFAULT_PORT}/tasks/${PORT_TASK_ID}/sabotage")
+echo "Default container POST /tasks/${PORT_TASK_ID}/sabotage HTTP status: $SABOTAGE_DEFAULT_CODE"
+if [ "$SABOTAGE_DEFAULT_CODE" -ne 403 ]; then
+    echo "CONTAINER_CHECK demo_mode_default_off: FAIL"
+    echo "ERROR: Expected HTTP 403 on /sabotage when SAHA_DEMO_MODE defaults to false, got $SABOTAGE_DEFAULT_CODE"
+    exit 1
+fi
+echo "CONTAINER_CHECK demo_mode_default_off: PASS"
 
 # Clean up port container
 docker stop "$PORT_CONTAINER" >/dev/null
